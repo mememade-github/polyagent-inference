@@ -171,6 +171,16 @@ def test_engine_refusal_carries_the_engine_message(gateway, monkeypatch):
     assert post(gateway).body["error"]["message"] == "the engine rejected the request: too long"
 
 
+SGLANG_REFUSAL = {"object": "error", "message": "max_completion_tokens is too large: 1000000.",
+                  "type": "BadRequestError", "param": None, "code": 400}
+
+
+def test_engine_refusal_with_a_top_level_message_carries_that_message(gateway, monkeypatch):
+    monkeypatch.setattr(chat, "request_json", lambda *arguments, **options: (400, SGLANG_REFUSAL))
+    assert post(gateway).body["error"]["message"] == (
+        "the engine rejected the request: max_completion_tokens is too large: 1000000.")
+
+
 def test_engine_not_found_is_an_engine_failure(gateway, monkeypatch):
     monkeypatch.setattr(chat, "request_json", lambda *arguments, **options: (404, {"error": {"message": "no model"}}))
     reply = post(gateway)

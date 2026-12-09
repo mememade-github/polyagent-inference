@@ -7,12 +7,14 @@ from ..core.engine import Engine
 from .llamacpp import probes as llamacpp_probes
 from .llamacpp.adapter import LlamaCpp
 from .probe import ProbeResult, ProbeTarget
+from .sglang import probes as sglang_probes
+from .sglang.adapter import SGLang
 from .vllm import probes as vllm_probes
 from .vllm.adapter import VLLM
 
-ADAPTERS: Mapping[str, type[Engine]] = {"llamacpp": LlamaCpp, "vllm": VLLM}
+ADAPTERS: Mapping[str, type[Engine]] = {"llamacpp": LlamaCpp, "sglang": SGLang, "vllm": VLLM}
 PROBES: Mapping[str, Mapping[str, Callable[[ProbeTarget], ProbeResult]]] = {
-    "llamacpp": llamacpp_probes.PROBES, "vllm": vllm_probes.PROBES}
+    "llamacpp": llamacpp_probes.PROBES, "sglang": sglang_probes.PROBES, "vllm": vllm_probes.PROBES}
 
 
 def engine(name: str, release: str) -> Engine:

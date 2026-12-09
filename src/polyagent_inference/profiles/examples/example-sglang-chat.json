@@ -1,0 +1,16 @@
+{
+  "name": "example-sglang-chat",
+  "model": "qwen2.5-0.5b-instruct",
+  "checkpoint": "safetensors",
+  "engine": {
+    "name": "sglang",
+    "release": "1.0.0",
+    "image": "lmsysorg/sglang:v1.0.0@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"
+  },
+  "hardware": {"gpus": 1, "gpu_memory_gb": 8.0, "gpu_total_gb": 31.8, "shm_gb": 8},
+  "serving": {"context_tokens": 4096, "parallel": 4},
+  "techniques": [
+    {"use": "script_guard", "params": {"forbid": ["han", "hiragana", "katakana"], "phase": "all"}, "policy": "optional"},
+    {"use": "sampling_preset", "params": {"task": "chat"}}
+  ]
+}

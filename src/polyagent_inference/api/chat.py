@@ -18,8 +18,8 @@ MESSAGE_CHARACTERS = 500
 COMPLETIONS_PATH = "/v1/chat/completions"
 REJECTED_STATUS = 400
 ENGINE_FAILURE_STATUS = 502
-# vLLM 0.35.0rc1.dev499+gf07ca0633 and llama.cpp b13043 answered a request they refused with this status
-# (ARCHITECTURE.md section 14).
+# vLLM 0.35.0rc1.dev499+gf07ca0633, llama.cpp b13043 and SGLang v1.0.0 answered a request they refused with this
+# status (ARCHITECTURE.md sections 13 and 14).
 ENGINE_REFUSAL_STATUS = 400
 
 
@@ -50,9 +50,11 @@ def engine_failure_reply(status: int, answer: object) -> Reply:
 
 
 def engine_message(answer: object) -> str:
-    """The message of an OpenAI-style error body, or the body as text."""
-    error = answer.get("error") if isinstance(answer, dict) else None
-    if isinstance(error, dict) and error.get("message"):
+    """The message of an error body, or the body as text. OpenAI-style bodies hold it under `error`; SGLang 1.0.0
+    puts it at the top level (`{"object": "error", "message": ...}`)."""
+    body = answer if isinstance(answer, dict) else {}
+    error = body.get("error") if isinstance(body.get("error"), dict) else body
+    if error.get("message"):
         return str(error["message"])
     return str(answer)[:MESSAGE_CHARACTERS]
 

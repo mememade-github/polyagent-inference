@@ -72,7 +72,7 @@ later and nothing else installed. (`pyproject.toml` also declares a
 models directory, `PROFILE` a profile file or the name of a bundled example,
 `NET` the engine's Docker network, `PUBLIC` a network that is not internal,
 `ENGINE` the engine container's name (`polyagent-inference-<profile name>`),
-`PORT` the engine's port (8080 llama.cpp, 8000 vLLM).
+`PORT` the engine's port (8080 llama.cpp, 8000 vLLM, 30000 SGLang).
 
 ```bash
 export PYTHONPATH=src
@@ -80,6 +80,7 @@ pai() { python3 -m polyagent_inference.cli --home STORE --models-dir MODELS "$@"
 pai fetch PROFILE                  # download a GGUF checkpoint; a safetensors folder must be at MODELS/<repository name>/
 pai plan PROFILE                   # the plan as JSON, mounts as they will be bound; on rejection the reasons, exit 1
 pai render PROFILE --network NET   # the launch as a Compose document
+pai plan example-sglang-chat       # SGLang 1.0.0; needs the tokenizer.json of MODELS/Qwen2.5-0.5B-Instruct/
 pai up PROFILE --network NET       # start the engine, wait for health, check its release; prints the engine URL
 pai up PROFILE --network NET --check-in-network   # the same when NET is internal: the check runs in a helper on NET
                                     # a failed start or a release mismatch keeps the engine's log at STORE/logs/<container>-<UTC time>.log

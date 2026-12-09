@@ -3,8 +3,8 @@
 A local LLM service in three layers:
 
 1. a standard call API, compatible with the OpenAI API;
-2. an inference framework layer that runs an engine: llama.cpp and vLLM are
-   implemented, SGLang is not;
+2. an inference framework layer that runs an engine: llama.cpp, vLLM and
+   SGLang are implemented;
 3. the model, which the service does not fix in advance.
 
 The service ships with no built-in authentication. It is meant for trusted
@@ -16,14 +16,15 @@ container and checks its release; `probe` checks the engine's declared
 behaviour; `serve` runs the gateway, which applies the techniques per request
 and reports what it applied; `measure` and `evaluate` measure speed and
 multiple-choice accuracy against the gateway or an engine. Bundled profiles:
-`example-chat` (llama.cpp on CPU) and three for Qwen4-35B-A3B with vLLM on one
-RTX 5090: a card shared with other services, a card of its own, and a card of
-its own with MTP speculative decoding. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
+`example-chat` (llama.cpp on CPU), `example-sglang-chat` (SGLang on one GPU)
+and three for Qwen4-35B-A3B with vLLM on one RTX 5090: a card shared with
+other services, a card of its own, and a card of its own with MTP speculative
+decoding. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).
 
 Requirements to run the service: Python 3.10 or later (standard library only),
-Docker, and for vLLM a GPU with the NVIDIA container runtime.
+Docker, and for vLLM and SGLang a GPU with the NVIDIA container runtime.
 
 ## Requirements for the development container
 
