@@ -1,19 +1,27 @@
 # Polyagent Inference
 
-A local LLM service. It is planned in three layers:
+A local LLM service in three layers:
 
 1. a standard call API, compatible with the OpenAI API;
-2. an inference framework layer that runs vLLM, SGLang or llama.cpp;
+2. an inference framework layer that runs an engine: llama.cpp and vLLM are
+   implemented, SGLang is not;
 3. the model, which the service does not fix in advance.
 
-The service will ship with no built-in authentication. It is meant for trusted
-networks only.
+The service ships with no built-in authentication. It is meant for trusted
+networks only, and an engine's port must be reachable only by the gateway.
 
-This repository is an initial skeleton. It holds the development container, the
-agent governance imported from the base, and an empty Python package. The API,
-the engine layer and the design are not written yet.
+What works: a profile (JSON) names a model, a checkpoint, an engine release and
+techniques; `plan` resolves it or says why not; `up` launches the engine
+container and checks its release; `probe` checks the engine's declared
+behaviour; `serve` runs the gateway, which applies the techniques per request
+and reports what it applied. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
+what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
+in [REFERENCE.md](REFERENCE.md#service-commands).
 
-## Requirements
+Requirements to run the service: Python 3.10 or later (standard library only),
+Docker, and for vLLM a GPU with the NVIDIA container runtime.
+
+## Requirements for the development container
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) or Docker Engine with Compose v2.
 - For path A: [VS Code](https://code.visualstudio.com/) with the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers).

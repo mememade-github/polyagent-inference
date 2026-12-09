@@ -1,0 +1,16 @@
+{
+  "name": "example-chat",
+  "model": "qwen2.5-0.5b-instruct",
+  "checkpoint": "q4_k_m",
+  "engine": {
+    "name": "llamacpp",
+    "release": "b13043",
+    "image": "ghcr.io/ggml-org/llama.cpp:server-b13043@sha256:fd349ea1bebb5b2eb1e31987260d955261d6c9f2d72bf7768d7922e76f0dcb1a"
+  },
+  "hardware": {"gpus": 0, "cpus": 8, "memory_gb": 16},
+  "serving": {"context_tokens": 4096, "parallel": 2},
+  "techniques": [
+    {"use": "script_guard", "params": {"forbid": ["Han", "Hiragana", "Katakana"], "phase": "all"}, "policy": "optional"},
+    {"use": "sampling_preset", "params": {"task": "chat"}}
+  ]
+}

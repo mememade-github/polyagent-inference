@@ -1,0 +1,25 @@
+{
+  "name": "qwen2.5-0.5b-instruct",
+  "family": "qwen2",
+  "traits": [],
+  "reasoning": null,
+  "artifacts": [
+    {
+      "id": "q4_k_m",
+      "format": "gguf",
+      "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "footprint_gb": null
+    }
+  ],
+  "sampling": {
+    "chat": {
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repetition_penalty": 1.1
+    }
+  }
+}

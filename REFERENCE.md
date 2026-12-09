@@ -64,6 +64,47 @@ Path A uses **Dev Containers: Rebuild Container** after a configuration change.
 See [DevContainer base maintenance](DEVCONTAINER-BASE.md) for which files come
 from the base and how to update the pin.
 
+## Service commands
+
+Run from a checkout or a copy of `src/` and `plugins/`, with Python 3.10 or
+later and nothing else installed. (`pyproject.toml` also declares a
+`polyagent-inference` console script; no installed build has been tried.) Placeholders: `STORE` store root, `MODELS`
+models directory, `PROFILE` a profile file or the name of a bundled example,
+`NET` the engine's Docker network, `PUBLIC` a network that is not internal,
+`ENGINE` the engine container's name (`polyagent-inference-<profile name>`),
+`PORT` the engine's port (8080 llama.cpp, 8000 vLLM).
+
+```bash
+export PYTHONPATH=src
+pai() { python3 -m polyagent_inference.cli --home STORE --models-dir MODELS "$@"; }   # bash and zsh
+pai fetch PROFILE                  # download a GGUF checkpoint; a safetensors folder must be at MODELS/<repository name>/
+pai plan PROFILE                   # the plan as JSON, mounts as they will be bound; on rejection the reasons, exit 1
+pai render PROFILE --network NET   # the launch as a Compose document
+pai up PROFILE --network NET       # start the engine, wait for health, check its release; prints the engine URL
+pai up PROFILE --network NET --check-in-network   # the same when NET is internal: the check runs in a helper on NET
+                                    # a failed start or a release mismatch keeps the engine's log at STORE/logs/<container>-<UTC time>.log
+pai identify PROFILE --engine-url http://ENGINE:PORT
+pai probe PROFILE --engine-url http://ENGINE:PORT [--via-network NET]          # one line per probe; exit 1 if any failed
+pai serve PROFILE --engine-url http://ENGINE:PORT --port 8100 [--via-network NET [--publish-network PUBLIC]]
+                                    # refuses to start when the engine reports another release
+pai down PROFILE                   # remove the engine container; exit 1 if there is none
+```
+
+`--models` names a Docker volume or another host directory instead of
+`MODELS`; of a host directory only the checkpoint's folder is mounted.
+`--via-network` runs the command in a helper container
+`polyagent-inference-helper-<command>` on that network, with the engine image
+as its default image (`--helper-image` to change it). A gateway in such a
+helper is reachable only from containers on `NET`, at
+`http://polyagent-inference-helper-serve:8100`, unless `--publish-network`
+names a non-internal network; then it is published on the host at
+`http://127.0.0.1:8100`.
+
+**Probes never send input over a declared limit.** An engine may stop for every
+caller on such input (observed on vLLM `0.1.dev26393+gf247de72b` with
+1025 `logit_bias` entries); the adapters refuse it before sending, and unit
+tests cover that. Keep the engine port reachable by the gateway only.
+
 ## Verification
 
 From the repository root, with Python 3.10 or later and pytest:
@@ -72,10 +113,28 @@ From the repository root, with Python 3.10 or later and pytest:
 python3 -m pytest -p no:cacheprovider
 ```
 
-This runs the package test and the base lock test, which checks that every
+This runs the package tests and the base lock test, which checks that every
 base-owned file still matches the Git blob recorded in
 `devcontainer-base.lock.json`. The image's system `python3` and `pytest` are
 enough; the package has no runtime dependencies.
+
+The vLLM plugin's tests use the standard library's `unittest` and need the
+logits processor interface of the vLLM release under test: set `VLLM_SOURCE`
+to the folder that holds the `vllm` package. Without it they are skipped;
+without torch the tensor tests are skipped.
+
+```bash
+cd plugins/vllm && VLLM_SOURCE=/path/to/folder-with-vllm PYTHONPATH=src:tests python3 -m unittest discover -s tests -v
+```
+
+Inside the engine image, on CPU and offline (the image has torch, not pytest; in the image of vLLM
+`0.35.0rc1.dev499+gf07ca0633` 22 tests ran and passed, none skipped):
+
+```bash
+docker run --rm --network none --entrypoint sh -e CUDA_VISIBLE_DEVICES= -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$PWD/plugins/vllm:/plugin:ro" -w /plugin IMAGE -c \
+  'export VLLM_SOURCE=$(python3 -c "import importlib.util, os; print(os.path.dirname(importlib.util.find_spec(\"vllm\").submodule_search_locations[0]))"); PYTHONPATH=src:tests python3 -m unittest discover -s tests'
+```
 
 | Check | Command | When |
 |-------|---------|------|

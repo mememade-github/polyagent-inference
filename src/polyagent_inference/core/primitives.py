@@ -1,0 +1,186 @@
+"""Engine-neutral effects (ARCHITECTURE.md sections 4.2 and 5).
+
+A primitive is data and carries no callable. This module holds the members of
+the catalogue that an implemented technique or request field uses.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from enum import Enum
+from functools import lru_cache
+from typing import ClassVar
+
+
+class Scope(Enum):
+    PROCESS = "process"    # fixed while the engine process lives
+    REQUEST = "request"    # may differ between requests
+    GATEWAY = "gateway"    # done by this service around the engine call
+
+
+class Phase(Enum):
+    ALL = "all"            # every position of the output
+    ANSWER = "answer"      # every position that is not inside an open reasoning block
+
+
+@lru_cache(maxsize=32)
+def _load_ids(path: str) -> tuple[int, ...]:
+    with open(path, encoding="utf-8") as file:
+        return tuple(json.load(file))
+
+
+@dataclass(frozen=True)
+class ArtifactRef:
+    """A derived file in the artifact store, such as a list of token ids."""
+
+    key: str           # the file's name without `.json`
+    path: str
+
+    def ids(self) -> tuple[int, ...]:
+        return _load_ids(self.path)
+
+
+@dataclass(frozen=True)
+class Primitive:
+    scope: ClassVar[Scope]
+
+    def slots(self) -> frozenset[str]:
+        """Exclusive resources this instance occupies."""
+        return frozenset()
+
+    def without(self, taken: frozenset[str]) -> "Primitive | None":
+        """What is left of this primitive when the slots in `taken` belong to someone else."""
+        return None if self.slots() & taken else self
+
+
+@dataclass(frozen=True)
+class Weights(Primitive):
+    scope = Scope.PROCESS
+    format: str            # "gguf" | "safetensors"
+    folder: str            # the checkpoint's folder in the models directory: the repository name
+    file: str = ""         # a file inside that folder; empty when the folder is the checkpoint
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"weights"})
+
+
+@dataclass(frozen=True)
+class Capacity(Primitive):
+    scope = Scope.PROCESS
+    context_tokens: int    # context length for one sequence
+    parallel: int          # number of parallel sequences
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"capacity"})
+
+
+@dataclass(frozen=True)
+class TokenMask(Primitive):
+    scope = Scope.REQUEST
+    masks: tuple[ArtifactRef, ...]
+    phase: Phase = Phase.ALL
+
+    def ids(self) -> frozenset[int]:
+        return frozenset().union(*(ref.ids() for ref in self.masks))
+
+
+@dataclass(frozen=True)
+class TokenBias(Primitive):
+    scope = Scope.REQUEST
+    bias: tuple[tuple[int, float], ...]
+
+
+
+@dataclass(frozen=True)
+class Constraint(Primitive):
+    scope = Scope.REQUEST
+    kind: str                     # "json_schema" | "json_object" | "grammar"
+    value: object = None
+    phase: Phase = Phase.ANSWER
+    dialect: str | None = None    # grammar dialect, e.g. "gbnf"
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"format"})
+
+
+SAMPLING_FIELDS = (
+    "temperature", "top_p", "top_k", "min_p", "presence_penalty", "frequency_penalty",
+    "repetition_penalty", "seed", "stop", "max_tokens",
+)
+REASONING_FIELDS = ("effort",)
+
+
+@dataclass(frozen=True)
+class FieldSet(Primitive):
+    """Named values that each occupy their own slot, `<prefix>.<name>`."""
+
+    fields: ClassVar[tuple[str, ...]]
+    prefix: ClassVar[str]
+    values: tuple[tuple[str, object], ...]
+
+    def __post_init__(self) -> None:
+        unknown = [name for name, _ in self.values if name not in self.fields]
+        if unknown:
+            raise ValueError(f"unknown {self.prefix} field(s): {unknown}")
+
+    def slots(self) -> frozenset[str]:
+        return frozenset(f"{self.prefix}.{name}" for name, _ in self.values)
+
+    def without(self, taken: frozenset[str]) -> Primitive | None:
+        rest = tuple((name, value) for name, value in self.values if f"{self.prefix}.{name}" not in taken)
+        return type(self)(rest) if rest else None
+
+
+@dataclass(frozen=True)
+class Sampling(FieldSet):
+    scope = Scope.REQUEST
+    fields = SAMPLING_FIELDS
+    prefix = "sampling"
+
+
+@dataclass(frozen=True)
+class Reasoning(FieldSet):
+    """Reasoning effort; `none` turns reasoning off."""
+
+    scope = Scope.REQUEST
+    fields = REASONING_FIELDS
+    prefix = "reasoning"
+
+
+@dataclass(frozen=True)
+class KVCachePrecision(Primitive):
+    scope = Scope.PROCESS
+    dtype: str             # the cache data type by the name the engines use, e.g. "fp8", "nvfp4"
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"kv_cache"})
+
+
+@dataclass(frozen=True)
+class Speculation(Primitive):
+    scope = Scope.PROCESS
+    method: str            # "mtp": the checkpoint's own prediction head
+    tokens: int            # draft tokens per step
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"speculation"})
+
+
+@dataclass(frozen=True)
+class PrefixCache(Primitive):
+    scope = Scope.PROCESS
+    enabled: bool = True
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"prefix_cache"})
+
+
+@dataclass(frozen=True)
+class OutputCheck(Primitive):
+    scope = Scope.GATEWAY
+    op: str                                   # name of a registered gateway operation
+    params: tuple[tuple[str, object], ...] = ()
+
+
+def has_phase(primitive: Primitive) -> bool:
+    return isinstance(primitive, (TokenMask, Constraint))

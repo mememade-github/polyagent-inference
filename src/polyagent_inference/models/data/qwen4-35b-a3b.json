@@ -1,0 +1,33 @@
+{
+  "name": "qwen4-35b-a3b",
+  "family": "qwen4",
+  "traits": [
+    "reasoning_markers",
+    "mtp_head"
+  ],
+  "reasoning": {
+    "open": "<think>",
+    "close": "</think>"
+  },
+  "artifacts": [
+    {
+      "id": "nvfp4-w4a16",
+      "format": "safetensors",
+      "repo": "TechPrototyper/Qwen4-35B-A3B-NVFP4-W4A16-vllm",
+      "revision": "4fde50260d4d362626f4f8a4527187393d6ee8d0",
+      "file": "",
+      "sha256": null,
+      "footprint_gb": 22.33
+    }
+  ],
+  "sampling": {
+    "chat": {
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repetition_penalty": 1.0
+    }
+  }
+}

@@ -1,0 +1,263 @@
+"""Validate a Chat Completions body against a closed schema and turn its fields into primitives
+(ARCHITECTURE.md section 7)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..core.engine import ChatRequest
+from ..core.plan import FieldSpec, RequestRejected
+from ..core.primitives import Constraint, Phase, Reasoning, Sampling, TokenBias
+from ..core.request import CallerField
+from ..core.technique import Guarantee
+
+SAMPLING_FIELD_NAMES = ("temperature", "top_p", "presence_penalty", "frequency_penalty", "seed", "stop",
+                        "max_tokens", "max_completion_tokens")
+# Standard field -> what it becomes. The planner uses this to decide which fields a plan accepts.
+FIELDS: dict[str, FieldSpec] = {
+    **{name: FieldSpec(Sampling) for name in SAMPLING_FIELD_NAMES},
+    "logit_bias": FieldSpec(TokenBias),
+    "response_format": FieldSpec(Constraint, Guarantee.HARD, Phase.ANSWER),
+    "reasoning_effort": FieldSpec(Reasoning),
+}
+GATEWAY_FIELDS = {"model", "messages", "stream", "stream_options", "n", "polyagent"}
+IGNORED_FIELDS = {"user", "metadata", "store"}     # accepted, not forwarded; they do not change the output
+UNIMPLEMENTED_FIELDS = {"tools", "tool_choice", "parallel_tool_calls"}
+ROLES = {"system", "user", "assistant"}
+MESSAGE_KEYS = {"role", "content", "name"}
+TEXT_PART_SEPARATOR = "\n"
+NUMBER_RANGES = {"temperature": (0, 2), "top_p": (0, 1), "presence_penalty": (-2, 2), "frequency_penalty": (-2, 2)}
+BIAS_RANGE = (-100, 100)
+JSON_SCHEMA_KEYS = {"name", "schema", "strict", "description"}
+
+
+@dataclass(frozen=True)
+class Normalized:
+    request: ChatRequest
+    caller: list[CallerField]
+    switched_off: list[str]
+
+
+def reject(param: str, reason: str) -> RequestRejected:
+    return RequestRejected("unsupported_field", [f"{param}: {reason}"], param)
+
+
+def normalize(body: object) -> Normalized:
+    if not isinstance(body, dict):
+        raise reject("body", "must be a JSON object")
+    _check_field_names(body)
+    request = ChatRequest(model=_model(body), messages=_messages(body), stream=_stream(body),
+                          stream_options=_stream_options(body))
+    _check_single_choice(body)
+    caller = [*_sampling(body), *_token_bias(body), *_response_format(body), *_reasoning(body)]
+    return Normalized(request, caller, _switched_off(body))
+
+
+def _check_field_names(body: dict) -> None:
+    unimplemented = sorted(UNIMPLEMENTED_FIELDS & set(body))
+    if unimplemented:
+        raise reject(unimplemented[0], "not implemented in this version")
+    unknown = sorted(set(body) - set(FIELDS) - GATEWAY_FIELDS - IGNORED_FIELDS)
+    if unknown:
+        raise reject(unknown[0], "unknown field")
+
+
+def _model(body: dict) -> str:
+    model = body.get("model")
+    if not isinstance(model, str) or not model:
+        raise reject("model", "is required")
+    return model
+
+
+def _messages(body: dict) -> tuple:
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise reject("messages", "must be a non-empty list")
+    return tuple(_message(index, message) for index, message in enumerate(messages))
+
+
+def _message(index: int, message: object) -> dict:
+    """A message with a role of system, user or assistant and its content as one string."""
+    where = f"messages[{index}]"
+    if not isinstance(message, dict) or set(message) - MESSAGE_KEYS or message.get("role") not in ROLES:
+        raise reject(where, "must have a role of system, user or assistant, a content, and no other keys but name")
+    return {**message, "content": _content(where, message.get("content"))}
+
+
+def _content(where: str, content: object) -> str:
+    """A string, or a list of text parts, which are joined with newlines."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list) or not content:
+        raise reject(f"{where}.content", "must be a string or a non-empty list of text parts")
+    return TEXT_PART_SEPARATOR.join(_text_part(f"{where}.content[{index}]", part) for index, part in enumerate(content))
+
+
+def _text_part(where: str, part: object) -> str:
+    kind = part.get("type") if isinstance(part, dict) else None
+    if kind != "text" or not isinstance(part.get("text"), str) or set(part) - {"type", "text"}:
+        raise reject(where, f"only text parts ({{\"type\": \"text\", \"text\": ...}}) are supported, got {kind!r}")
+    return part["text"]
+
+
+def _stream(body: dict) -> bool:
+    stream = body.get("stream", False)
+    if not isinstance(stream, bool):
+        raise reject("stream", "must be a boolean")
+    return stream
+
+
+def _stream_options(body: dict) -> dict | None:
+    options = body.get("stream_options")
+    if options is None:
+        return None
+    if not isinstance(options, dict) or set(options) - {"include_usage"}:
+        raise reject("stream_options", "only include_usage is supported")
+    return options
+
+
+def _check_single_choice(body: dict) -> None:
+    choices = body.get("n", 1)
+    if not _is_integer(choices) or choices != 1:
+        raise reject("n", "only 1 is supported")
+
+
+# Sampling fields. Each reader returns the value for the service's own field name.
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _ranged_number(name: str, value: object) -> object:
+    low, high = NUMBER_RANGES[name]
+    if not _is_number(value) or not low <= value <= high:
+        raise reject(name, f"must be a number from {low} to {high}")
+    return value
+
+
+def _seed(name: str, value: object) -> object:
+    if not _is_integer(value):
+        raise reject(name, "must be an integer")
+    return value
+
+
+def _stop(name: str, value: object) -> object:
+    stops = [value] if isinstance(value, str) else value
+    if not isinstance(stops, list) or not stops or not all(isinstance(stop, str) and stop for stop in stops):
+        raise reject(name, "must be a string or a list of strings")
+    return tuple(stops)
+
+
+def _token_limit(name: str, value: object) -> object:
+    if not _is_integer(value) or value < 1:
+        raise reject(name, "must be a positive integer")
+    return value
+
+
+SAMPLING_READERS = {
+    **{name: (name, _ranged_number) for name in NUMBER_RANGES},
+    "seed": ("seed", _seed),
+    "stop": ("stop", _stop),
+    "max_tokens": ("max_tokens", _token_limit),
+    "max_completion_tokens": ("max_tokens", _token_limit),
+}
+
+
+LIMIT_FIELDS = ("max_tokens", "max_completion_tokens")
+
+
+def _sampling(body: dict) -> list[CallerField]:
+    """Both length fields become one `max_tokens`; when both are given they must agree."""
+    fields = [_sampling_field(name, body[name]) for name in SAMPLING_READERS if name in body]
+    limits = [caller_field for caller_field in fields if caller_field.name in LIMIT_FIELDS]
+    if len({caller_field.primitive for caller_field in limits}) > 1:
+        raise reject("max_completion_tokens", "differs from max_tokens")
+    return [caller_field for caller_field in fields if caller_field not in limits[1:]]
+
+
+def _sampling_field(name: str, value: object) -> CallerField:
+    target, read = SAMPLING_READERS[name]
+    return CallerField(name, Sampling(((target, read(name, value)),)))
+
+
+def _token_bias(body: dict) -> list[CallerField]:
+    raw = body.get("logit_bias")
+    if raw is None:
+        return []
+    low, high = BIAS_RANGE
+    if not isinstance(raw, dict) or not all(_is_number(value) and low <= value <= high for value in raw.values()):
+        raise reject("logit_bias", f"must map token ids to numbers from {low} to {high}")
+    bias = TokenBias(tuple(sorted((_token_id(token), float(value)) for token, value in raw.items())))
+    return [CallerField("logit_bias", bias)] if bias.bias else []
+
+
+def _token_id(token: str) -> int:
+    try:
+        return int(token)
+    except ValueError:
+        raise reject("logit_bias", "keys must be token ids") from None
+
+
+def _response_format(body: dict) -> list[CallerField]:
+    if "response_format" not in body:
+        return []
+    constraint = _constraint(body["response_format"])
+    return [CallerField("response_format", constraint, Guarantee.HARD)] if constraint else []
+
+
+def _constraint(value: object) -> Constraint | None:
+    kind = value.get("type") if isinstance(value, dict) else None
+    reader = CONSTRAINT_READERS.get(kind) if isinstance(kind, str) else None
+    if reader is None:
+        raise reject("response_format", "must be text, json_object, or json_schema with a schema")
+    return reader(value)
+
+
+def _text_format(value: dict) -> None:
+    _require_keys(value, {"type"})
+    return None
+
+
+def _json_object_format(value: dict) -> Constraint:
+    _require_keys(value, {"type"})
+    return Constraint("json_object", None, Phase.ANSWER)
+
+
+def _json_schema_format(value: dict) -> Constraint:
+    _require_keys(value, {"type", "json_schema"})
+    inner = value["json_schema"]
+    if not isinstance(inner, dict) or set(inner) - JSON_SCHEMA_KEYS or not isinstance(inner.get("schema"), dict):
+        raise reject("response_format", "json_schema must hold a schema object")
+    return Constraint("json_schema", inner["schema"], Phase.ANSWER)
+
+
+def _require_keys(value: dict, keys: set[str]) -> None:
+    if set(value) != keys:
+        raise reject("response_format", f"must have exactly the keys {sorted(keys)}")
+
+
+CONSTRAINT_READERS = {"text": _text_format, "json_object": _json_object_format, "json_schema": _json_schema_format}
+
+
+def _reasoning(body: dict) -> list[CallerField]:
+    """The value is checked against what the engine declares when the field resolves."""
+    if "reasoning_effort" not in body:
+        return []
+    effort = body["reasoning_effort"]
+    if not isinstance(effort, str) or not effort:
+        raise reject("reasoning_effort", "must be a string")
+    return [CallerField("reasoning_effort", Reasoning((("effort", effort),)))]
+
+
+def _switched_off(body: dict) -> list[str]:
+    extension = body.get("polyagent", {})
+    switches = extension.get("techniques", {}) if isinstance(extension, dict) else None
+    if not isinstance(switches, dict) or set(extension) - {"techniques"}:
+        raise reject("polyagent", 'only {"techniques": {name: false}} is accepted')
+    kept_on = [name for name, value in switches.items() if value is not False]
+    if kept_on:
+        raise reject(f"polyagent.techniques.{kept_on[0]}", "only false is accepted")
+    return list(switches)

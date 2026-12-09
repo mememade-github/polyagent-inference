@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polyagent-vllm"
+version = "0.0.0"
+description = "Polyagent Inference logits processor for the vLLM model runner V2 (TokenMask)"
+license = "MIT"
+requires-python = ">=3.10"
+# vLLM, torch and numpy come from the engine image this runs in.
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]

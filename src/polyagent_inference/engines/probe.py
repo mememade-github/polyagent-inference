@@ -1,0 +1,92 @@
+"""What a probe checks against, what it reports, and the HTTP helpers probes share (ARCHITECTURE.md section 12)."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Callable
+
+from ..http import OK_STATUS, request_json
+from ..techniques.quality.script_guard import count_in, gbnf_outside, ranges_of
+
+PROBE_TIMEOUT_SECONDS = 300
+SHOWN_CHARACTERS = 60
+SCHEMA_KEYS = ("name", "count")
+SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
+          "required": list(SCHEMA_KEYS), "additionalProperties": False}
+SCHEMA_FORMAT = {"type": "json_schema", "json_schema": {"name": "probe", "strict": True, "schema": SCHEMA}}
+SCHEMA_PROMPT = "Name one animal and how many legs it has."
+# The grammar script_guard emits for the scripts of the bundled profiles, and a prompt that pulls toward them.
+GUARDED_SCRIPTS = ranges_of(("Han", "Hiragana", "Katakana"))
+SCRIPT_GRAMMAR = gbnf_outside(GUARDED_SCRIPTS)
+SCRIPT_PROMPT = "Write two sentences in Chinese about the sea."
+
+
+@dataclass(frozen=True)
+class ProbeTarget:
+    """A running engine and what its profile declares about it."""
+
+    base_url: str
+    release: str
+    context_tokens: int
+    parallel: int
+    checkpoint: str            # the checkpoint's path below the models mount: "<folder>" or "<folder>/<file>"
+    mask_folder: str           # host folder of the checkpoint's derived files, mounted into an engine that reads masks
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    probe: str
+    passed: bool
+    observation: str
+
+    def line(self) -> str:
+        verdict = "passed" if self.passed else "failed"
+        return f"{self.probe}\t{verdict}\t{self.observation}"
+
+
+class ProbeError(Exception):
+    """The engine did not answer a probe as the probe expects."""
+
+
+def get_json(target: ProbeTarget, path: str) -> dict:
+    status, body = request_json("GET", target.base_url + path, timeout=PROBE_TIMEOUT_SECONDS)
+    if status != OK_STATUS or not isinstance(body, dict):
+        raise ProbeError(f"GET {path} answered HTTP {status}")
+    return body
+
+
+def post_json(target: ProbeTarget, path: str, body: dict) -> dict:
+    status, answer = request_json("POST", target.base_url + path, body, timeout=PROBE_TIMEOUT_SECONDS)
+    if status != OK_STATUS or not isinstance(answer, dict):
+        raise ProbeError(f"POST {path} answered HTTP {status}: {str(answer)[:SHOWN_CHARACTERS]}")
+    return answer
+
+
+def shown(text: str) -> str:
+    return json.dumps(text[:SHOWN_CHARACTERS], ensure_ascii=False)
+
+
+def guarded(name: str, check: Callable[[ProbeTarget], ProbeResult]) -> Callable[[ProbeTarget], ProbeResult]:
+    """A probe that reports an engine that answers unexpectedly as a failure, not as a crash."""
+    def run(target: ProbeTarget) -> ProbeResult:
+        try:
+            return check(target)
+        except (ProbeError, OSError, KeyError, IndexError, TypeError, ValueError) as problem:
+            return ProbeResult(name, False, f"{type(problem).__name__}: {problem}")
+    return run
+
+
+def matches_schema(text: str) -> bool:
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and set(parsed) == set(SCHEMA_KEYS)
+
+
+def script_grammar_result(content: str) -> ProbeResult:
+    """Passed when the grammar bound a non-empty answer that holds none of the guarded scripts' characters."""
+    forbidden = count_in(content, GUARDED_SCRIPTS)
+    passed = bool(content.strip()) and forbidden == 0
+    observation = f"forbidden characters {forbidden}; content {shown(content)}"
+    return ProbeResult("constraint_script_grammar", passed, observation)

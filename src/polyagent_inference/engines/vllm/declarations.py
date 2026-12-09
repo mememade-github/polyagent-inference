@@ -1,0 +1,84 @@
+"""Builds a release's capability declarations from that release's data (ARCHITECTURE.md section 4.4).
+
+A release module passes its family table, the values it accepts, where the
+evidence for each declaration is, and which declarations a probe has confirmed
+on it; nothing here is assumed across releases.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Mapping
+
+from ...core.engine import Capability, Evidence
+from ...core.primitives import (Capacity, Constraint, KVCachePrecision, PrefixCache, Reasoning, Sampling, Speculation,
+                                TokenBias, TokenMask, Weights)
+from ...core.technique import Guarantee
+from .families import Family
+from .plugin import plugin_settings
+
+CONSTRAINTS_IN_REASONING = "--structured-outputs-config.enable_in_reasoning"
+DEFAULT_PHASE = {CONSTRAINTS_IN_REASONING: None}       # unset keeps the default, false
+WHOLE_OUTPUT = {CONSTRAINTS_IN_REASONING: "true"}
+JSON_KINDS = ("json_schema", "json_object")
+VARIANTS = {"default": "enable_in_reasoning unset", "in_reasoning": "enable_in_reasoning=true"}
+
+
+@dataclass(frozen=True)
+class ReleaseData:
+    """What one release accepts, and where the evidence for it is."""
+
+    families: Mapping[str, Family]
+    source: Callable[[str], Evidence]           # evidence for a file of the release, relative to the `vllm` package
+    kv_cache_dtypes: tuple[str, ...]
+    reasoning_efforts: tuple[str, ...]
+    sampling_fields: tuple[str, ...]
+    request_limits: Mapping[str, int]           # engine request field -> most entries the engine takes
+    grammar_dialects: tuple[str, ...] = ()      # dialects `structured_outputs.grammar` is known to accept
+    probes: Mapping[str, str] = field(default_factory=dict)    # declaration key -> probe that passed on the release
+
+    def evidence(self, key: str, path: str) -> Evidence:
+        """The probe that confirmed a declaration, or else the source it was read from."""
+        if key in self.probes:
+            return Evidence.probe(self.probes[key])
+        return self.source(path)
+
+
+def _constraints(via: str, kinds: tuple[str, ...], data: ReleaseData) -> tuple[Capability, ...]:
+    """Where a constraint binds follows one launch option (V10): unset, the answer; true, the whole output."""
+    families = frozenset(data.families)
+    limits = {"kinds": kinds, "dialects": data.grammar_dialects}
+    by_default = Capability(Constraint, via, {**limits, "phases": ("answer",)},
+                            data.evidence(via, "config/structured_outputs.py"), Guarantee.HARD, families,
+                            DEFAULT_PHASE, VARIANTS["default"])
+    in_reasoning = Capability(Constraint, via, {**limits, "phases": ("all",)},
+                              data.source("config/structured_outputs.py"), Guarantee.HARD, families,
+                              WHOLE_OUTPUT, VARIANTS["in_reasoning"])
+    return (by_default, in_reasoning)
+
+
+def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
+    source, families = data.source, data.families
+    declared = frozenset(families)
+    reasoning = frozenset(name for name, family in families.items() if family.reasoning_parser)
+    grammar = ("grammar",) if data.grammar_dialects else ()
+    return (
+        Capability(Weights, "model argument", {"formats": ("safetensors",)},
+                   data.evidence("weights", "engine/arg_utils.py"), None, declared),
+        Capability(Capacity, "--max-model-len, --max-num-seqs", {}, data.evidence("capacity", "engine/arg_utils.py")),
+        Capability(KVCachePrecision, "--kv-cache-dtype", {"dtypes": data.kv_cache_dtypes}, source("config/cache.py"),
+                   None, declared),
+        Capability(Speculation, "--speculative-config", {"methods": ("mtp",)}, source("config/speculative.py")),
+        Capability(PrefixCache, "--enable-prefix-caching", {}, source("engine/arg_utils.py")),
+        Capability(TokenBias, "logit_bias", {"max_entries": data.request_limits["logit_bias"]},
+                   source("v1/worker/gpu/sample/logit_bias.py"), Guarantee.SOFT),
+        Capability(TokenMask, "plugin:token_mask", {"phases": ("all", "answer")},
+                   data.evidence("token_mask", "v1/worker/gpu/sample/logits_processor/interface.py"), Guarantee.HARD,
+                   None, plugin_settings("--logits-processors")),
+        *_constraints("response_format", JSON_KINDS, data),
+        *_constraints("structured_outputs", grammar, data),
+        Capability(Sampling, "request fields", {"fields": data.sampling_fields},
+                   source("entrypoints/openai/chat_completion/protocol.py")),
+        Capability(Reasoning, "reasoning_effort",
+                   {"fields": ("effort",), "efforts": data.reasoning_efforts},
+                   data.evidence("reasoning", "entrypoints/openai/chat_completion/protocol.py"), None, reasoning),
+    )
