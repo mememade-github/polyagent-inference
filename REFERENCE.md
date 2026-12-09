@@ -124,14 +124,14 @@ names a non-internal network; then it is published on the host at
 running requests; the operating point is the highest concurrency at which a
 `measure` sweep still meets your latency bound. With first token p99 1 s and
 50 ms per output token, each bundled profile met the bound up to its own
-`parallel`; the measured figures are in ARCHITECTURE.md section 14.
+`parallel`; the measured figures are in
+[knowledge/operations/memory-and-concurrency.md](knowledge/operations/memory-and-concurrency.md).
 `qwen4-rtx5090-chat` leaves the card's other services room (26.0 of 31.8 GB,
 16 sequences). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 32
 sequences) and gives the most throughput under load.
 `qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 8 sequences) is the fastest
 for one request at a time; above 8 requests queue. All three cap reasoning at
-256 tokens (64 lost multiple-choice accuracy significantly, 0.650 against
-0.722, p about 1e-4; 128 was 0.024 lower, within noise, p 0.19), and mask letters other than Hangul, Latin and Greek in the answer.
+256 tokens ([knowledge/techniques/reasoning-policy.md](knowledge/techniques/reasoning-policy.md)), and mask letters other than Hangul, Latin and Greek in the answer.
 
 **Probes never send input over a declared limit.** An engine may stop for every
 caller on such input (observed on vLLM `0.1.dev26393+gf247de72b` with

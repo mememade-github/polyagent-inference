@@ -9,13 +9,13 @@
 
 Version: [project.version in pyproject.toml](pyproject.toml).
 
-The service design is in [ARCHITECTURE.md](ARCHITECTURE.md); its sections 13 and 14 say which engine facts were read and which were observed.
+The service design is in [ARCHITECTURE.md](ARCHITECTURE.md); its section 13 says which engine facts were read and which were observed. What the service has been observed to do, and the options tried or not, are in the knowledge wiki ([knowledge/index.md](knowledge/index.md)).
 
 Implemented:
 
 - The planner, per-request resolution, the OpenAI-compatible gateway (`POST /v1/chat/completions`, streaming and non-streaming, `GET /v1/models`, `GET /health`, `GET /polyagent/plan`) and the command line (`fetch`, `plan`, `render`, `up`, `down`, `identify`, `serve`, `probe`, `measure`, `evaluate`).
 - Measurement (`measure/`): `measure`, a streaming load over a concurrency sweep with time to first token, time per output token, chunk gaps, throughput, the gateway's check totals and service-level objectives; `evaluate`, multiple-choice accuracy on the operator's questions and the paired McNemar comparison of two runs.
-- Engine adapters for llama.cpp b13043, SGLang v1.0.0 (image `lmsysorg/sglang@sha256:02dea624…`; no grammar dialect) and for one vLLM release, `0.35.0rc1.dev499+gf07ca0633` (image `vllm/vllm-openai@sha256:7678c1f0…`), with probes for each engine; the shared selection rule lives in the `Engine` base class. vLLM v0.35.0 is documented in ARCHITECTURE.md section 13 but has no release module: no served model runs on it. The development build that ran first appears only in section 14.
+- Engine adapters for llama.cpp b13043, SGLang v1.0.0 (image `lmsysorg/sglang@sha256:02dea624…`; no grammar dialect) and for one vLLM release, `0.35.0rc1.dev499+gf07ca0633` (image `vllm/vllm-openai@sha256:7678c1f0…`), with probes for each engine; the shared selection rule lives in the `Engine` base class. vLLM v0.35.0 is documented in ARCHITECTURE.md section 13 but has no release module: no served model runs on it. The development build that ran first is not served; why it was replaced is in [knowledge/engines/vllm.md](knowledge/engines/vllm.md).
 - Techniques: `script_guard` (`forbid` named scripts: token mask, GBNF grammar; or `allow` named scripts: token mask), `sampling_preset`, `reasoning_policy` (`effort`, a reasoning token `budget`, or both), `kv_cache_precision`, `speculative_decoding` (methods `mtp` and `ngram`; both started and served on the adopted vLLM release, MTP with `gpu_memory_gb` 29.0; ARCHITECTURE.md section 13, D17 and D18).
 - The vLLM logits processor plugin for `TokenMask` (`plugins/vllm/`).
 - Models: Qwen2.5-0.5B-Instruct (GGUF and safetensors) and Qwen4-35B-A3B (NVFP4 W4A16 safetensors); example profiles `example-chat` (llama.cpp, CPU), `example-sglang-chat` (SGLang, one GPU), `qwen4-rtx5090-chat` (vLLM, one RTX 5090 shared with two small services, 16 sequences), `qwen4-rtx5090-dedicated-chat` (the whole card, 32 sequences) and `qwen4-rtx5090-dedicated-mtp-chat` (the whole card, MTP, 8 sequences).
@@ -30,6 +30,7 @@ Not implemented: the regular-expression realization of `script_guard`; the `Tool
 - `.devcontainer/`: the development container from the base, with product names.
 - `scripts/update_devcontainer_base.py` and `devcontainer-base.lock.json`: the base pin. See [DEVCONTAINER-BASE.md](DEVCONTAINER-BASE.md).
 - `scripts/meta/code-guideline-scan.py`: measures what [CODE-GUIDELINES.md](CODE-GUIDELINES.md) asks an audit to look at.
+- `knowledge/`: the project's knowledge wiki (premises, options and results by domain: `api/`, `engines/`, `models/`, `techniques/`, `operations/`); [knowledge/README.md](knowledge/README.md) is its schema and [knowledge/index.md](knowledge/index.md) its catalogue.
 
 ## Distribution
 

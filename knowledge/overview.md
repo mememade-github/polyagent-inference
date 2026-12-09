@@ -1,0 +1,31 @@
+# Overview
+
+Polyagent Inference is a local LLM service: an OpenAI-compatible gateway in front of one inference engine (llama.cpp, vLLM or SGLang) that holds one model. The service fixes neither model nor engine; a profile names both, and techniques add speed and quality elements that each engine release can or cannot carry. This page holds the premises that shape decisions across the wiki.
+
+## Premises
+
+- **Purpose.** Serve a caller's chat request through a standard API, apply per-model optimizations (for example a token mask, a reasoning budget, speculative decoding) and report what was applied. The design is ARCHITECTURE.md sections 1 to 12.
+- **Target served configuration.** Qwen4-35B-A3B (NVFP4 W4A16 checkpoint) on vLLM `0.35.0rc1.dev499+gf07ca0633`, one NVIDIA RTX 5090 (31.8 GB on the profile's scale), with Korean answers as the target of `script_guard` (the profiles' `allow` list) and of the bundled `measure` prompts. See [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md) and [engines/vllm.md](engines/vllm.md).
+- **Reference configurations.** Qwen2.5-0.5B-Instruct on llama.cpp b13043 (CPU) and on SGLang v1.0.0 (one GPU) prove the abstraction on other engines; see [models/qwen2.5-0.5b-instruct.md](models/qwen2.5-0.5b-instruct.md).
+- **The card.** One RTX 5090. Either shared with two small services (profile `qwen4-rtx5090-chat`, 26.0 GB) or given to the engine alone (the two dedicated profiles). See [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md).
+- **Trust.** No authentication; trusted networks only; an engine port is reachable by the gateway alone (ARCHITECTURE.md section 11).
+- **Evidence rule.** A statement about an engine names its release and rests on that release's documentation or on an observed run (the project rule). A technique is accepted on a measured difference against a control run with it switched off ([operations/measurement.md](operations/measurement.md)).
+- **Licences.** The repository is public (MIT). KMMLU, the accuracy benchmark used, is CC-BY-ND-4.0: its name and scores only, never its questions.
+
+## Options
+
+| Option | Status | Basis |
+|---|---|---|
+| Technique-shaped abstraction (technique, primitive, engine adapter, planner) | adopted | one purpose maps to a request field on one engine, launch-time code on another and nothing on a third (ARCHITECTURE.md section 2) |
+| One engine process per profile, the gateway routing by `model` | adopted | ARCHITECTURE.md section 6 |
+| Several engine calls per request (regenerate after a failed check, best-of-n) | not tried | not possible in this design (ARCHITECTURE.md section 7); needs a gateway operation that issues engine calls |
+
+Tool calling: [api/chat-completions.md](api/chat-completions.md). Changing the weights: [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md).
+
+## Results
+
+The figures live on the pages of each part; [index.md](index.md) lists them. The bundled profiles and what each delivers are in [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md).
+
+## Sources
+
+- ARCHITECTURE.md, PROJECT.md, README.md, REFERENCE.md at commit `0d65a7b`.
