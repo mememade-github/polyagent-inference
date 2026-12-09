@@ -19,7 +19,7 @@ polyagent-inference = "polyagent_inference.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-polyagent_inference = ["models/data/*.json", "profiles/examples/*.json"]
+polyagent_inference = ["models/data/*.json", "profiles/examples/*.json", "measure/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

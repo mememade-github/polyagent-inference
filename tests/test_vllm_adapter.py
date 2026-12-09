@@ -13,7 +13,7 @@ from polyagent_inference.core.engine import ChatRequest, Unsupported
 from polyagent_inference.core.plan import Catalogue, Rejected, RequestRejected
 from polyagent_inference.core.planner import Planner
 from polyagent_inference.core.primitives import (ArtifactRef, Constraint, KVCachePrecision, Phase, Reasoning,
-                                                 Speculation, TokenBias, TokenMask, Weights)
+                                                 ReasoningBudget, Speculation, TokenBias, TokenMask, Weights)
 from polyagent_inference.core.technique import Guarantee, Realization, registry
 from polyagent_inference.engines.vllm import adapter
 from polyagent_inference.engines.vllm.adapter import VLLM, release_of, render_setting
@@ -171,6 +171,60 @@ def test_reasoning_effort_becomes_the_request_field(engine):
     assert engine.resolve(Reasoning((("effort", "low"),)), THINKER, None).request == {"reasoning_effort": "low"}
 
 
+def test_reasoning_budget_becomes_the_request_field(engine):
+    assert engine.resolve(ReasoningBudget(256), THINKER, None).request == {"thinking_token_budget": 256}
+
+
+# The reasoning policy against a caller's reasoning_effort: the effort is replaced; the budget stays unless the
+# caller turns reasoning off.
+
+POLICY = {"use": "reasoning_policy", "params": {"effort": "low", "budget": 256}, "policy": "default"}
+
+
+@pytest.fixture
+def sent_bodies(tmp_path, monkeypatch):
+    """Engine bodies of one request each, sent with the policy above and the caller's extra fields."""
+    sent = []
+    answer = {"choices": [{"index": 0, "message": {"content": "a"}, "finish_reason": "stop"}]}
+    monkeypatch.setattr(chat, "request_json", lambda method, url, body=None, timeout=600: sent.append(body)
+                        or (200, answer))
+    service = ChatService(plan(tmp_path, POLICY), VLLM(BUILD), "http://engine.invalid:8000")
+
+    def send(**extra) -> dict:
+        service.complete({"model": "thinker-chat", "messages": [{"role": "user", "content": "hi"}], **extra})
+        return sent[-1]
+
+    return send
+
+
+def reasoning_fields(body: dict) -> dict:
+    return {name: body[name] for name in ("reasoning_effort", "thinking_token_budget") if name in body}
+
+
+def test_policy_sends_its_effort_and_budget(sent_bodies):
+    assert reasoning_fields(sent_bodies()) == {"reasoning_effort": "low", "thinking_token_budget": 256}
+
+
+def test_caller_effort_replaces_the_effort_and_keeps_the_budget(sent_bodies):
+    assert reasoning_fields(sent_bodies(reasoning_effort="high")) == {
+        "reasoning_effort": "high", "thinking_token_budget": 256}
+
+
+def test_caller_turning_reasoning_off_drops_the_budget(sent_bodies):
+    assert reasoning_fields(sent_bodies(reasoning_effort="none")) == {"reasoning_effort": "none"}
+
+
+def test_report_lists_only_slots_the_policy_set(tmp_path, monkeypatch):
+    answer = {"choices": [{"index": 0, "message": {"content": "a"}, "finish_reason": "stop"}]}
+    monkeypatch.setattr(chat, "request_json", lambda method, url, body=None, timeout=600: (200, answer))
+    policy = {"use": "reasoning_policy", "params": {"effort": "none"}, "policy": "default"}
+    service = ChatService(plan(tmp_path, policy), VLLM(BUILD), "http://engine.invalid:8000")
+    reply = service.complete({"model": "thinker-chat", "messages": [{"role": "user", "content": "hi"}],
+                              "reasoning_effort": "none"})
+    entry = next(entry for entry in reply.body["polyagent"]["applied"] if entry["technique"] == "reasoning_policy")
+    assert entry["overridden"] == ["reasoning.effort"]
+
+
 def mask(tmp_path, key: str, phase: Phase) -> TokenMask:
     path = tmp_path / f"{key}.json"
     path.write_text("[1]", encoding="utf-8")
@@ -236,10 +290,34 @@ def test_launch_raises_the_engine_ready_timeout(tmp_path):
 
 
 def test_process_techniques_reach_the_launch(tmp_path):
-    entries = [{"use": "kv_cache_precision", "params": {"dtype": "fp8"}}, {"use": "prefix_cache"},
+    entries = [{"use": "kv_cache_precision", "params": {"dtype": "fp8"}},
                {"use": "speculative_decoding", "params": {"method": "mtp", "tokens": 1}}]
     arguments = plan(tmp_path, *entries).launch.arguments
-    assert {"--kv-cache-dtype", "fp8", "--enable-prefix-caching", "--speculative-config"} <= set(arguments)
+    assert {"--kv-cache-dtype", "fp8", "--speculative-config"} <= set(arguments)
+
+
+def test_ngram_speculation_carries_its_lookup_window(engine):
+    settings = engine.resolve(Speculation("ngram", 4, 5, 5), THINKER, None).launch.settings
+    assert json.loads(settings["--speculative-config"]) == {
+        "method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_min": 5, "prompt_lookup_max": 5}
+
+
+def test_ngram_without_a_lookup_window_keeps_the_engine_default(engine):
+    settings = engine.resolve(Speculation("ngram", 4), THINKER, None).launch.settings
+    assert json.loads(settings["--speculative-config"]) == {"method": "ngram", "num_speculative_tokens": 4}
+
+
+def test_ngram_profile_reaches_the_launch(tmp_path):
+    entry = {"use": "speculative_decoding", "params": {"method": "ngram", "tokens": 4, "lookup_min": 5,
+                                                       "lookup_max": 5}}
+    arguments = list(plan(tmp_path, entry).launch.arguments)
+    assert json.loads(arguments[arguments.index("--speculative-config") + 1])["method"] == "ngram"
+
+
+def test_no_technique_launches_the_prefix_cache_flag(tmp_path):
+    entries = [{"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
+               {"use": "reasoning_policy", "params": {"budget": 256}}]
+    assert "--enable-prefix-caching" not in plan(tmp_path, *entries).launch.arguments
 
 
 def test_answer_phase_guard_lowers_to_the_plugin(tmp_path):

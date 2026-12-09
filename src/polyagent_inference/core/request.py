@@ -63,7 +63,7 @@ class RequestState:
             self._own(part.primitive, entry["technique"])
 
     def _own(self, primitive: Primitive, owner: str) -> None:
-        self._taken.update(primitive.slots())
+        self._taken.update(primitive.claims())
         if isinstance(primitive, Sampling):
             self._origin.update({name: (value, owner) for name, value in primitive.values})
 

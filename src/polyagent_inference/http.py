@@ -4,8 +4,12 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from itertools import takewhile
+from typing import Iterator
 
 RAW_CHARACTERS = 2000
+EVENT_PREFIX = "data:"
+DONE_MARK = "[DONE]"
 JSON_HEADERS = {"Content-Type": "application/json"}
 OK_STATUS = 200
 
@@ -41,6 +45,13 @@ def open_stream(url: str, body: object, timeout: float = 600):
     """Open a streaming POST. The caller iterates the response line by line and closes it."""
     request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=JSON_HEADERS)
     return urllib.request.urlopen(request, timeout=timeout)
+
+
+def stream_chunks(response) -> Iterator[dict]:
+    """The JSON chunks of a server-sent event stream, up to its `[DONE]` mark."""
+    lines = (line.decode("utf-8").strip() for line in response)
+    payloads = (line[len(EVENT_PREFIX):].strip() for line in lines if line.startswith(EVENT_PREFIX))
+    return (json.loads(payload) for payload in takewhile(lambda payload: payload != DONE_MARK, payloads))
 
 
 def get_object(url: str, timeout: float) -> dict | None:

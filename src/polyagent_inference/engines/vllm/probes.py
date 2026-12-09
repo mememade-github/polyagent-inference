@@ -1,4 +1,4 @@
-"""Probes against a running vLLM server (ARCHITECTURE.md section 12). Run on 0.35.0rc1.dev499+gf07ca0633 (section 14).
+"""Probes against a running vLLM server (ARCHITECTURE.md section 12). Run on 0.35.0rc1.dev499+gf07ca0633 (section 12).
 
 Each probe is named by what it checks; none depends on a particular model
 beyond its having reasoning markers where a probe says so. The mask probes
@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from ...launch.store import MARKERS_FILE
-from ..probe import (SCHEMA_FORMAT, SCRIPT_GRAMMAR, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json,
-                     guarded, matches_schema, post_json, script_grammar_result, shown)
+from ..probe import (SCHEMA_FORMAT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json,
+                     guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
 from .adapter import SERVED_MODEL_NAME, release_of
 from .plugin import PHASE_KEYS
 
@@ -25,6 +25,12 @@ REASONING_OFF = {"reasoning_effort": "none"}
 PROMPT = "Name one animal and how many legs it has."
 OPEN_PROMPT = "Write two sentences about the sea."
 PROBE_MASK = "probe-mask"
+# Once a request has spent `thinking_token_budget` reasoning tokens, the worker forces the tokenized
+# `reasoning_end_str` (`v1/worker/gpu/sample/thinking_budget.py`, `config/reasoning.py`). For the `qwen4` parser that
+# string is `</think>` (`parser/qwen3.py` THINK_END, `parser/engine/parser_engine.py`): one token, the close marker.
+# So at most the budget's number of reasoning tokens comes before the close marker.
+BUDGET_TOKENS = 32
+LONG_REASONING_PROMPT = "Is 391 a prime number? Check every divisor you need before you answer."
 
 
 def _chat(target: ProbeTarget, prompt: str, extra: Mapping[str, object], tokens: int = CHAT_TOKENS) -> dict:
@@ -74,7 +80,7 @@ def constraint_json_schema(target: ProbeTarget) -> ProbeResult:
 
 def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
     """The GBNF grammar script_guard emits, in `structured_outputs.grammar`, keeps the guarded scripts out."""
-    extra = {"structured_outputs": {"grammar": SCRIPT_GRAMMAR}, **REASONING_OFF}
+    extra = {"structured_outputs": {"grammar": script_grammar()}, **REASONING_OFF}
     return script_grammar_result(_content(_chat(target, SCRIPT_PROMPT, extra)))
 
 
@@ -95,7 +101,11 @@ def constraint_phase(target: ProbeTarget) -> ProbeResult:
 # do not come back in the masked phase.
 
 def _generated(target: ProbeTarget, extra: Mapping[str, object]) -> list[int]:
-    choice = _chat(target, OPEN_PROMPT, {"return_token_ids": True, **extra}, REASONING_TOKENS)
+    return _generated_from(target, OPEN_PROMPT, extra)
+
+
+def _generated_from(target: ProbeTarget, prompt: str, extra: Mapping[str, object]) -> list[int]:
+    choice = _chat(target, prompt, {"return_token_ids": True, **extra}, REASONING_TOKENS)
     ids = choice.get("token_ids")
     if not ids:
         raise ProbeError("the response holds no token_ids for return_token_ids")
@@ -151,11 +161,31 @@ def reasoning_field(target: ProbeTarget) -> ProbeResult:
     return ProbeResult("reasoning_field", bool(fields), f"fields with reasoning: {fields}")
 
 
+# reasoning_budget: with `thinking_token_budget` the reasoning is present and ends within the budget, while the same
+# request without a budget reasons longer than the budget.
+
+def _reasoning_ids(target: ProbeTarget, extra: Mapping[str, object]) -> list[int]:
+    """The generated ids before the reasoning-close marker, without the open marker; all of them when the reasoning
+    did not close."""
+    markers = _markers(target)
+    ids = _generated_from(target, LONG_REASONING_PROMPT, extra)
+    end = ids.index(markers["close"]) if markers["close"] in ids else len(ids)
+    return [token for token in ids[:end] if token != markers["open"]]
+
+
+def reasoning_budget(target: ProbeTarget) -> ProbeResult:
+    budgeted = len(_reasoning_ids(target, {"thinking_token_budget": BUDGET_TOKENS}))
+    free = len(_reasoning_ids(target, {}))
+    passed = 0 < budgeted <= BUDGET_TOKENS < free
+    observation = f"budget {BUDGET_TOKENS}: {budgeted} reasoning tokens; without a budget: {free}"
+    return ProbeResult("reasoning_budget", passed, observation)
+
+
 PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
     name: guarded(name, check) for name, check in (
         ("identify", identify), ("capacity", capacity),
         ("constraint_json_schema", constraint_json_schema), ("constraint_script_grammar", constraint_script_grammar),
         ("constraint_phase", constraint_phase),
         ("token_mask_all", token_mask_all), ("token_mask_answer", token_mask_answer),
-        ("reasoning_field", reasoning_field))
+        ("reasoning_field", reasoning_field), ("reasoning_budget", reasoning_budget))
 }

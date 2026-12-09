@@ -45,8 +45,12 @@ class Primitive:
     scope: ClassVar[Scope]
 
     def slots(self) -> frozenset[str]:
-        """Exclusive resources this instance occupies."""
+        """Exclusive resources this instance sets."""
         return frozenset()
+
+    def claims(self) -> frozenset[str]:
+        """The slots no later primitive of the request may fill: those it sets, and any it closes."""
+        return self.slots()
 
     def without(self, taken: frozenset[str]) -> "Primitive | None":
         """What is left of this primitive when the slots in `taken` belong to someone else."""
@@ -90,7 +94,6 @@ class TokenBias(Primitive):
     bias: tuple[tuple[int, float], ...]
 
 
-
 @dataclass(frozen=True)
 class Constraint(Primitive):
     scope = Scope.REQUEST
@@ -108,6 +111,8 @@ SAMPLING_FIELDS = (
     "repetition_penalty", "seed", "stop", "max_tokens",
 )
 REASONING_FIELDS = ("effort",)
+REASONING_OFF = "none"              # the effort that turns reasoning off
+BUDGET_SLOT = "reasoning.budget"
 
 
 @dataclass(frozen=True)
@@ -140,11 +145,27 @@ class Sampling(FieldSet):
 
 @dataclass(frozen=True)
 class Reasoning(FieldSet):
-    """Reasoning effort; `none` turns reasoning off."""
+    """Reasoning effort. `none` turns reasoning off and so also closes the budget's slot: no budget is sent."""
 
     scope = Scope.REQUEST
     fields = REASONING_FIELDS
     prefix = "reasoning"
+
+    def claims(self) -> frozenset[str]:
+        if dict(self.values).get("effort") == REASONING_OFF:
+            return self.slots() | {BUDGET_SLOT}
+        return self.slots()
+
+
+@dataclass(frozen=True)
+class ReasoningBudget(Primitive):
+    """The most tokens the model may reason before it must answer."""
+
+    scope = Scope.REQUEST
+    tokens: int
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({BUDGET_SLOT})
 
 
 @dataclass(frozen=True)
@@ -159,20 +180,13 @@ class KVCachePrecision(Primitive):
 @dataclass(frozen=True)
 class Speculation(Primitive):
     scope = Scope.PROCESS
-    method: str            # "mtp": the checkpoint's own prediction head
+    method: str            # "mtp": the checkpoint's own prediction head; "ngram": a match in the text so far
     tokens: int            # draft tokens per step
+    lookup_min: int | None = None    # ngram: shortest and longest match; None keeps the engine's default
+    lookup_max: int | None = None
 
     def slots(self) -> frozenset[str]:
         return frozenset({"speculation"})
-
-
-@dataclass(frozen=True)
-class PrefixCache(Primitive):
-    scope = Scope.PROCESS
-    enabled: bool = True
-
-    def slots(self) -> frozenset[str]:
-        return frozenset({"prefix_cache"})
 
 
 @dataclass(frozen=True)

@@ -10,7 +10,7 @@ from typing import Callable, Mapping, Sequence
 from ...core.engine import (Capability, ChatRequest, Engine, LaunchPatch, LaunchSpec, Lowering, Mount, Wanted,
                             merged_mounts, merged_settings, split_settings)
 from ...core.plan import RequestRejected, reasons_model
-from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Phase, PrefixCache, Reasoning, Sampling,
+from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Phase, Reasoning, ReasoningBudget, Sampling,
                                 Speculation, TokenBias, TokenMask, Weights)
 from ...http import get_object
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
@@ -110,12 +110,10 @@ def _lower_kv_cache(capability: Capability, primitive: KVCachePrecision, target:
 
 
 def _lower_speculation(capability: Capability, primitive: Speculation, target: Target) -> Lowering:
-    config = json.dumps({"method": primitive.method, "num_speculative_tokens": primitive.tokens})
-    return Lowering(capability, LaunchPatch({target.flag("speculative_config"): config}))
-
-
-def _lower_prefix_cache(capability: Capability, primitive: PrefixCache, target: Target) -> Lowering:
-    return Lowering(capability, LaunchPatch({target.flag("prefix_caching"): primitive.enabled}))
+    lookup = {"prompt_lookup_min": primitive.lookup_min, "prompt_lookup_max": primitive.lookup_max}
+    config = {"method": primitive.method, "num_speculative_tokens": primitive.tokens,
+              **{name: value for name, value in lookup.items() if value is not None}}
+    return Lowering(capability, LaunchPatch({target.flag("speculative_config"): json.dumps(config)}))
 
 
 def _lower_token_mask(capability: Capability, primitive: TokenMask, target: Target) -> Lowering:
@@ -145,12 +143,16 @@ def _lower_reasoning(capability: Capability, primitive: Reasoning, target: Targe
     return request_lowering(capability, fields)
 
 
+def _lower_reasoning_budget(capability: Capability, primitive: ReasoningBudget, target: Target) -> Lowering:
+    return request_lowering(capability, {target.declarations.REASONING_BUDGET: primitive.tokens})
+
+
 CONSTRAINT_FIELDS = {**JSON_FORMAT_FIELDS, "grammar": lambda grammar: {"structured_outputs": {"grammar": grammar}}}
 LOWERINGS: Mapping[type, Callable] = {
     Weights: _lower_weights, Capacity: _lower_capacity, KVCachePrecision: _lower_kv_cache,
-    Speculation: _lower_speculation, PrefixCache: _lower_prefix_cache, TokenMask: _lower_token_mask,
-    TokenBias: _lower_token_bias, Constraint: _lower_constraint, Sampling: _lower_sampling,
-    Reasoning: _lower_reasoning,
+    Speculation: _lower_speculation, TokenMask: _lower_token_mask, TokenBias: _lower_token_bias,
+    Constraint: _lower_constraint, Sampling: _lower_sampling, Reasoning: _lower_reasoning,
+    ReasoningBudget: _lower_reasoning_budget,
 }
 
 

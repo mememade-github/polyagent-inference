@@ -1,0 +1,18 @@
+{
+  "name": "qwen4-rtx5090-dedicated-chat",
+  "model": "qwen4-35b-a3b",
+  "checkpoint": "nvfp4-w4a16",
+  "engine": {
+    "name": "vllm",
+    "release": "0.35.0rc1.dev499+gf07ca0633",
+    "image": "vllm/vllm-openai@sha256:7678c1f0bd1f042e0b9e8069dfa91005dc75c649e4352f540698aa0e4fc05f1d"
+  },
+  "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64, "gpu_total_gb": 31.8, "gpu_memory_gb": 29.4, "shm_gb": 16},
+  "serving": {"context_tokens": 32768, "parallel": 32},
+  "techniques": [
+    {"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
+    {"use": "script_guard", "params": {"allow": ["hangul", "latin", "greek"], "phase": "answer"}, "policy": "optional"},
+    {"use": "sampling_preset", "params": {"task": "chat"}},
+    {"use": "reasoning_policy", "params": {"budget": 256}, "policy": "default"}
+  ]
+}

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ..http import OK_STATUS, request_json
-from ..techniques.quality.script_guard import count_in, gbnf_outside, ranges_of
+from ..techniques.quality.script_guard import count_in, gbnf_outside, guarded_letters
 
 PROBE_TIMEOUT_SECONDS = 300
 SHOWN_CHARACTERS = 60
@@ -16,8 +16,7 @@ SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}, "count": 
 SCHEMA_FORMAT = {"type": "json_schema", "json_schema": {"name": "probe", "strict": True, "schema": SCHEMA}}
 SCHEMA_PROMPT = "Name one animal and how many legs it has."
 # The grammar script_guard emits for the scripts of the bundled profiles, and a prompt that pulls toward them.
-GUARDED_SCRIPTS = ranges_of(("Han", "Hiragana", "Katakana"))
-SCRIPT_GRAMMAR = gbnf_outside(GUARDED_SCRIPTS)
+GUARDED_SCRIPTS = ("han", "hiragana", "katakana")
 SCRIPT_PROMPT = "Write two sentences in Chinese about the sea."
 
 
@@ -84,9 +83,13 @@ def matches_schema(text: str) -> bool:
     return isinstance(parsed, dict) and set(parsed) == set(SCHEMA_KEYS)
 
 
+def script_grammar() -> str:
+    return gbnf_outside(guarded_letters(forbid=GUARDED_SCRIPTS).banned)
+
+
 def script_grammar_result(content: str) -> ProbeResult:
     """Passed when the grammar bound a non-empty answer that holds none of the guarded scripts' characters."""
-    forbidden = count_in(content, GUARDED_SCRIPTS)
+    forbidden = count_in(content, guarded_letters(forbid=GUARDED_SCRIPTS).banned)
     passed = bool(content.strip()) and forbidden == 0
     observation = f"forbidden characters {forbidden}; content {shown(content)}"
     return ProbeResult("constraint_script_grammar", passed, observation)

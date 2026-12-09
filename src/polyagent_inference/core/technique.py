@@ -77,3 +77,8 @@ def registry() -> Mapping[str, type[Technique]]:
     from .. import techniques  # noqa: F401  (importing the package registers its techniques)
 
     return dict(_REGISTRY)
+
+
+def is_whole(value: object) -> bool:
+    """A whole number given as a parameter; `True` and `False` are not numbers here."""
+    return isinstance(value, int) and not isinstance(value, bool)

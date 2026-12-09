@@ -14,7 +14,11 @@ What works: a profile (JSON) names a model, a checkpoint, an engine release and
 techniques; `plan` resolves it or says why not; `up` launches the engine
 container and checks its release; `probe` checks the engine's declared
 behaviour; `serve` runs the gateway, which applies the techniques per request
-and reports what it applied. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
+and reports what it applied; `measure` and `evaluate` measure speed and
+multiple-choice accuracy against the gateway or an engine. Bundled profiles:
+`example-chat` (llama.cpp on CPU) and three for Qwen4-35B-A3B with vLLM on one
+RTX 5090: a card shared with other services, a card of its own, and a card of
+its own with MTP speculative decoding. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).
 

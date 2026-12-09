@@ -4,21 +4,18 @@ from __future__ import annotations
 import json
 import urllib.error
 from dataclasses import dataclass
-from itertools import takewhile
 from typing import Iterator
 
 from ..core.engine import Engine
 from ..core.plan import Plan, RequestRejected
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
-from ..http import OK_STATUS, decoded, open_stream, request_json
+from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, decoded, open_stream, request_json, stream_chunks
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
 
 MESSAGE_CHARACTERS = 500
 COMPLETIONS_PATH = "/v1/chat/completions"
-EVENT_PREFIX = "data:"
-DONE_MARK = "[DONE]"
 REJECTED_STATUS = 400
 ENGINE_FAILURE_STATUS = 502
 # vLLM 0.35.0rc1.dev499+gf07ca0633 and llama.cpp b13043 answered a request they refused with this status
@@ -159,7 +156,7 @@ class ChatService:
         """Each engine chunk in the standard shape, then a final chunk with the report."""
         contents: list[str] = []
         last: dict = {}
-        for chunk in _chunks(response):
+        for chunk in stream_chunks(response):
             last = self._standard_chunk(chunk)
             contents += [(choice.get("delta") or {}).get("content") or "" for choice in last.get("choices", ())]
             yield _event(last)
@@ -174,12 +171,5 @@ class ChatService:
         return standard
 
 
-def _chunks(response) -> Iterator[dict]:
-    """The JSON chunks of an event stream, up to its `[DONE]` mark."""
-    lines = (line.decode("utf-8").strip() for line in response)
-    payloads = (line[len(EVENT_PREFIX):].strip() for line in lines if line.startswith(EVENT_PREFIX))
-    return (json.loads(payload) for payload in takewhile(lambda payload: payload != DONE_MARK, payloads))
-
-
 def _event(chunk: dict) -> bytes:
-    return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8")
+    return f"{EVENT_PREFIX} {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8")

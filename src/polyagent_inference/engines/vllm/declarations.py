@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
 from ...core.engine import Capability, Evidence
-from ...core.primitives import (Capacity, Constraint, KVCachePrecision, PrefixCache, Reasoning, Sampling, Speculation,
-                                TokenBias, TokenMask, Weights)
+from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Reasoning, ReasoningBudget, Sampling,
+                                Speculation, TokenBias, TokenMask, Weights)
 from ...core.technique import Guarantee
 from .families import Family
 from .plugin import plugin_settings
@@ -30,6 +30,7 @@ class ReleaseData:
     families: Mapping[str, Family]
     source: Callable[[str], Evidence]           # evidence for a file of the release, relative to the `vllm` package
     kv_cache_dtypes: tuple[str, ...]
+    speculative_methods: tuple[str, ...]
     reasoning_efforts: tuple[str, ...]
     sampling_fields: tuple[str, ...]
     request_limits: Mapping[str, int]           # engine request field -> most entries the engine takes
@@ -67,8 +68,8 @@ def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
         Capability(Capacity, "--max-model-len, --max-num-seqs", {}, data.evidence("capacity", "engine/arg_utils.py")),
         Capability(KVCachePrecision, "--kv-cache-dtype", {"dtypes": data.kv_cache_dtypes}, source("config/cache.py"),
                    None, declared),
-        Capability(Speculation, "--speculative-config", {"methods": ("mtp",)}, source("config/speculative.py")),
-        Capability(PrefixCache, "--enable-prefix-caching", {}, source("engine/arg_utils.py")),
+        Capability(Speculation, "--speculative-config", {"methods": data.speculative_methods},
+                   source("config/speculative.py")),
         Capability(TokenBias, "logit_bias", {"max_entries": data.request_limits["logit_bias"]},
                    source("v1/worker/gpu/sample/logit_bias.py"), Guarantee.SOFT),
         Capability(TokenMask, "plugin:token_mask", {"phases": ("all", "answer")},
@@ -81,4 +82,6 @@ def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
         Capability(Reasoning, "reasoning_effort",
                    {"fields": ("effort",), "efforts": data.reasoning_efforts},
                    data.evidence("reasoning", "entrypoints/openai/chat_completion/protocol.py"), None, reasoning),
+        Capability(ReasoningBudget, "thinking_token_budget", {},
+                   data.evidence("reasoning_budget", "sampling_params.py"), None, reasoning),
     )

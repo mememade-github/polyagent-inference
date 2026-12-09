@@ -10,6 +10,9 @@ from ..http import OK_STATUS
 from .describe import describe
 
 MAX_BODY_BYTES = 8 << 20
+# Connections waiting to be accepted. With the default backlog of 5, a connection was reset when 32 clients
+# connected at once. 128 is four times the largest `parallel` a bundled profile declares.
+LISTEN_BACKLOG = 128
 NOT_FOUND = error_reply(404, "not_found", ["no such endpoint"])
 NO_SUCH_MODEL = error_reply(404, "model_not_found", ["no profile is served under that model name"], "model")
 INVALID_JSON = error_reply(400, "invalid_json", ["the body is not valid JSON"])
@@ -120,6 +123,10 @@ class GatewayHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class GatewayServer(ThreadingHTTPServer):
+    request_queue_size = LISTEN_BACKLOG
+
+
 def make_server(services: Mapping[str, ChatService], host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
     handler = type("BoundGatewayHandler", (GatewayHandler,), {"gateway": Gateway(services)})
-    return ThreadingHTTPServer((host, port), handler)
+    return GatewayServer((host, port), handler)

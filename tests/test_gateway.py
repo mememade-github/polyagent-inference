@@ -12,7 +12,7 @@ from polyagent_inference.api import chat
 from polyagent_inference.api.chat import COMPLETIONS_PATH, ChatService
 from polyagent_inference.api.normalize import FIELDS
 from polyagent_inference.api.ops import OUTPUT_CHECKS
-from polyagent_inference.api.server import Gateway, make_server
+from polyagent_inference.api.server import LISTEN_BACKLOG, Gateway, make_server
 from polyagent_inference.http import decoded
 from polyagent_inference.core.plan import Catalogue
 from polyagent_inference.core.planner import Planner
@@ -202,6 +202,7 @@ def test_body_that_is_not_an_object_is_400(gateway):
 @pytest.fixture
 def server(services):
     running = make_server(services, "127.0.0.1", 0)
+    assert running.request_queue_size == LISTEN_BACKLOG
     thread = threading.Thread(target=running.serve_forever, daemon=True)
     thread.start()
     yield running.server_address[1]

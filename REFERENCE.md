@@ -88,10 +88,29 @@ pai probe PROFILE --engine-url http://ENGINE:PORT [--via-network NET]          #
 pai serve PROFILE --engine-url http://ENGINE:PORT --port 8100 [--via-network NET [--publish-network PUBLIC]]
                                     # refuses to start when the engine reports another release
 pai down PROFILE                   # remove the engine container; exit 1 if there is none
+pai measure PROFILE --url http://127.0.0.1:8100 --concurrency 1,4,8 --requests 24 --max-tokens 512 \
+    [--without script_guard] [--slo-ttft-p99 2 --slo-tpot-p99 0.05] [--out RESULT.json] [--via-network NET]
+                                    # streaming load per level, as one JSON document; exit 1 if a request failed
+pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --out RUN.jsonl [--against EARLIER.jsonl] \
+    [--without script_guard] [--no-temperature]
+                                    # multiple-choice accuracy; RUN.jsonl keeps id, letter and right or wrong only
 ```
 
 `--models` names a Docker volume or another host directory instead of
 `MODELS`; of a host directory only the checkpoint's folder is mounted.
+`--url` of `measure` and `evaluate` is the gateway or an engine; through the
+gateway the result also carries the totals of its output checks. In a helper
+(`--via-network`) they see, at their host paths, only this package's source
+folder, `--prompts`, `--questions` and `--against` (each file read-only), a
+profile given as a file (read-only), and the folder of `--out` (read-write);
+not the store or the models. A missing input file or `--out` folder is an
+error before the helper starts. `evaluate` checks the question file (four
+options, an answer from A to D, no id twice, at least one question) and
+`--against` before it sends anything. A failed question is reported on stderr
+by its id, the answer's status and at most the first 200 characters of its
+message; an endpoint that echoes the request may put question text there.
+`QUESTIONS.jsonl` has one JSON object per line: `id`, `question`, `options`
+(four texts) and `answer` (a letter from A to D).
 `--via-network` runs the command in a helper container
 `polyagent-inference-helper-<command>` on that network, with the engine image
 as its default image (`--helper-image` to change it). A gateway in such a
@@ -99,6 +118,19 @@ helper is reachable only from containers on `NET`, at
 `http://polyagent-inference-helper-serve:8100`, unless `--publish-network`
 names a non-internal network; then it is published on the host at
 `http://127.0.0.1:8100`.
+
+**Choosing a bundled Qwen4 profile.** `parallel` is the engine's cap on
+running requests; the operating point is the highest concurrency at which a
+`measure` sweep still meets your latency bound. With first token p99 1 s and
+50 ms per output token, each bundled profile met the bound up to its own
+`parallel`; the measured figures are in ARCHITECTURE.md section 14.
+`qwen4-rtx5090-chat` leaves the card's other services room (26.0 of 31.8 GB,
+16 sequences). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 32
+sequences) and gives the most throughput under load.
+`qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 8 sequences) is the fastest
+for one request at a time; above 8 requests queue. All three cap reasoning at
+256 tokens (64 lost multiple-choice accuracy significantly, 0.650 against
+0.722, p about 1e-4; 128 was 0.024 lower, within noise, p 0.19), and mask letters other than Hangul, Latin and Greek in the answer.
 
 **Probes never send input over a declared limit.** An engine may stop for every
 caller on such input (observed on vLLM `0.1.dev26393+gf247de72b` with

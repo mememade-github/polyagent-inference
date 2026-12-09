@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Callable, Mapping
 
-from ..probe import (SCHEMA_FORMAT, SCHEMA_PROMPT, SCRIPT_GRAMMAR, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget,
-                     get_json, guarded, matches_schema, post_json, script_grammar_result, shown)
+from ..probe import (SCHEMA_FORMAT, SCHEMA_PROMPT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget,
+                     get_json, guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
 
 GENERATED_TOKENS = 16
 CHAT_TOKENS = 64
@@ -78,7 +78,7 @@ def constraint_json_schema(target: ProbeTarget) -> ProbeResult:
 # constraint_script_grammar: the GBNF grammar script_guard emits keeps the guarded scripts out.
 
 def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
-    return script_grammar_result(_chat(target, SCRIPT_PROMPT, {"grammar": SCRIPT_GRAMMAR}))
+    return script_grammar_result(_chat(target, SCRIPT_PROMPT, {"grammar": script_grammar()}))
 
 
 PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {

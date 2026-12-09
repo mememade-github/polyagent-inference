@@ -33,9 +33,8 @@ FAMILIES = {
 # Launch flags, as in `engine/arg_utils.py`. Booleans are BooleanOptionalAction: `--flag` / `--no-flag`.
 FLAGS = {
     "max_model_len": "--max-model-len", "max_num_seqs": "--max-num-seqs", "kv_cache_dtype": "--kv-cache-dtype",
-    "speculative_config": "--speculative-config", "prefix_caching": "--enable-prefix-caching",
-    "served_model_name": "--served-model-name", "reasoning_parser": "--reasoning-parser",
-    "gpu_memory_utilization": "--gpu-memory-utilization",
+    "speculative_config": "--speculative-config", "served_model_name": "--served-model-name",
+    "reasoning_parser": "--reasoning-parser", "gpu_memory_utilization": "--gpu-memory-utilization",
 }
 # `config/cache.py`: with the extensible KV cache (default on CUDA) the utilization defaults to 1.0 and the cache
 # takes what is left; a GPU shared with other processes needs a fixed cache and a utilization below 1.
@@ -45,9 +44,15 @@ LAUNCH_ENVIRONMENT = {"VLLM_ENGINE_READY_TIMEOUT_S": "1800"}
 SAMPLING = {name: name for name in ("temperature", "top_p", "top_k", "min_p", "repetition_penalty",
                                     "presence_penalty", "frequency_penalty", "seed", "stop", "max_tokens")}
 REASONING = {"effort": "reasoning_effort"}
+# `sampling_params.py`: a non-negative whole number; after that many reasoning tokens the worker ends the reasoning
+# (`v1/worker/gpu/sample/thinking_budget.py`). Accepted by this build through the chat request on 2026-12-09.
+REASONING_BUDGET = "thinking_token_budget"
 # The field's description; for Qwen4 the parser turns thinking off for `off` or `none` (`parser/qwen4.py`).
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 KV_CACHE_DTYPES = ("auto", "float16", "bfloat16", "fp8", "fp8_e4m3", "fp8_e5m2", "nvfp4")   # CacheDType, subset
+# `config/speculative.py`; `ngram` takes `prompt_lookup_min` and `prompt_lookup_max` (each defaults to the other,
+# else 5). Both methods started and served on this build.
+SPECULATIVE_METHODS = ("mtp", "ngram")
 
 # Most entries a request field may carry (`v1/worker/gpu/sample/logit_bias.py`). The worker checks the count,
 # not the frontend. On 0.1.dev26393+gf247de72b, whose `logit_bias.py` is the same file, one request with 1025
@@ -56,8 +61,8 @@ REQUEST_LIMITS = {"logit_bias": 1024}
 # Declarations a probe confirmed on this build.
 PROBES = {"weights": "identify", "capacity": "capacity", "token_mask": "token_mask_answer",
           "response_format": "constraint_phase", "structured_outputs": "constraint_script_grammar",
-          "reasoning": "reasoning_field"}
+          "reasoning": "reasoning_field", "reasoning_budget": "reasoning_budget"}
 
 CAPABILITIES = capabilities(ReleaseData(
-    FAMILIES, source, KV_CACHE_DTYPES, REASONING_EFFORTS, tuple(SAMPLING), REQUEST_LIMITS,
+    FAMILIES, source, KV_CACHE_DTYPES, SPECULATIVE_METHODS, REASONING_EFFORTS, tuple(SAMPLING), REQUEST_LIMITS,
     grammar_dialects=("gbnf",), probes=PROBES))

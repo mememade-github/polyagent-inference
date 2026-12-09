@@ -1,32 +1,119 @@
-"""Keep characters of unwanted scripts out of the output."""
+"""Keep letters of unwanted scripts out of the output.
+
+Only letters are judged (Unicode general category L), each after compatibility normalization (NFKC), so `ℓ`, `ª`,
+`ʰ` and full-width Latin count as Latin, and the micro and ohm signs as Greek. `forbid` bans the letters of the
+named scripts (by the code point blocks below); `allow` bans every letter whose normalized form has a letter whose
+Unicode name lacks all of the allowed names as a word. Names are read case-insensitively. Python's own Unicode
+database decides, so a character newer than that database is unassigned there and never banned.
+
+A token is banned when it holds a banned letter, or when it ends in an incomplete UTF-8 sequence that a banned
+letter can complete and no permitted letter can. So no token that holds a banned letter can be emitted, and every
+permitted letter stays spellable; a banned letter can still be spelled byte by byte through a lead byte it shares
+with a permitted letter (kana and the Hangul compatibility jamo share one), and the output check counts what gets
+through. Combining marks, digits, punctuation, symbols, emoji (with variation selectors and keycaps) and white space
+are never banned as tokens and never counted; those that share a lead byte only with banned letters cannot be
+spelled. On the Qwen4 vocabulary that is 825 characters in `allow` mode (`hangul`, `latin`, `greek`): 541 digits,
+signs and punctuation of the Indic, Thai, Lao and Tibetan scripts under lead byte e0 (U+0816 to U+0FDA), 217 of
+Arabic, Hebrew and Syriac, and the 64 hexagram symbols U+4DC0 to U+4DFF; in `forbid` mode (`han`, `hiragana`,
+`katakana`) only the 64 hexagram symbols.
+"""
 from __future__ import annotations
 
+import sys
+import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass
+from functools import lru_cache
+from typing import Callable
 
 from ...core.primitives import Constraint, OutputCheck, Phase, Scope, TokenMask
 from ...core.technique import Domain, Guarantee, Realization, Technique, register
 
-# Code point ranges by script name. These are block ranges, not the Unicode Script property.
+# Code point ranges by script name for `forbid`. These are block ranges, not the Unicode Script property; only the
+# letters in them are banned.
 SCRIPTS: dict[str, tuple[tuple[int, int], ...]] = {
-    "Han": ((0x2E80, 0x2FDF), (0x3005, 0x3007), (0x3021, 0x3029), (0x3038, 0x303B), (0x3400, 0x4DBF),
+    "han": ((0x2E80, 0x2FDF), (0x3005, 0x3007), (0x3021, 0x3029), (0x3038, 0x303B), (0x3400, 0x4DBF),
             (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0x20000, 0x323AF)),
-    "Hiragana": ((0x3041, 0x309F),),
-    "Katakana": ((0x30A1, 0x30FF), (0x31F0, 0x31FF), (0xFF66, 0xFF9F)),
-    "Cyrillic": ((0x0400, 0x052F), (0x1C80, 0x1C8F), (0x2DE0, 0x2DFF), (0xA640, 0xA69F)),
-    "Hangul": ((0x1100, 0x11FF), (0x3131, 0x318E), (0xA960, 0xA97F), (0xAC00, 0xD7A3), (0xD7B0, 0xD7FF)),
+    "hiragana": ((0x3041, 0x309F),),
+    "katakana": ((0x30A1, 0x30FF), (0x31F0, 0x31FF), (0xFF66, 0xFF9F)),
+    "cyrillic": ((0x0400, 0x052F), (0x1C80, 0x1C8F), (0x2DE0, 0x2DFF), (0xA640, 0xA69F)),
+    "hangul": ((0x1100, 0x11FF), (0x3131, 0x318E), (0xA960, 0xA97F), (0xAC00, 0xD7A3), (0xD7B0, 0xD7FF)),
 }
+# Names `allow` accepts: scripts whose letters carry the name as a word of their Unicode name.
+ALLOWABLE = ("hangul", "latin", "greek")
+LETTER = "L"                     # first letter of the letters' general categories
+LAST_CODE_POINT = sys.maxunicode
+MASK_RULE = 3                    # part of a mask file's key: a mask built under another rule is not reused
+Ranges = tuple[tuple[int, int], ...]
 
 
-def ranges_of(scripts: tuple[str, ...]) -> tuple[tuple[int, int], ...]:
-    return tuple(code_range for name in scripts for code_range in SCRIPTS[name])
+def ranges_of(scripts: tuple[str, ...]) -> Ranges:
+    return merged(code_range for name in scripts for code_range in SCRIPTS[name.lower()])
 
 
-def in_ranges(code_point: int, ranges) -> bool:
-    return any(low <= code_point <= high for low, high in ranges)
+def merged(ranges) -> Ranges:
+    """Ranges sorted and joined where they touch or overlap, as `in_ranges` and `overlaps` need them."""
+    result: list[tuple[int, int]] = []
+    for code_range in sorted(ranges):
+        _add_range(result, code_range)
+    return tuple(result)
 
 
-def count_in(text: str, ranges) -> int:
+def _add_range(result: list[tuple[int, int]], code_range: tuple[int, int]) -> None:
+    """Append a range, or widen the last one when the new range touches or overlaps it."""
+    low, high = code_range
+    if result and low <= result[-1][1] + 1:
+        result[-1] = (result[-1][0], max(result[-1][1], high))
+        return
+    result.append(code_range)
+
+
+def in_ranges(code_point: int, ranges: Ranges) -> bool:
+    index = bisect_right(ranges, (code_point, LAST_CODE_POINT)) - 1
+    return index >= 0 and ranges[index][1] >= code_point
+
+
+def overlaps(low: int, high: int, ranges: Ranges) -> bool:
+    """Whether some code point from `low` to `high` lies in `ranges`."""
+    index = max(bisect_right(ranges, (low, LAST_CODE_POINT)) - 1, 0)
+    return any(range_low <= high and low <= range_high for range_low, range_high in ranges[index:index + 2])
+
+
+def count_in(text: str, ranges: Ranges) -> int:
     return sum(1 for character in text if in_ranges(ord(character), ranges))
+
+
+@dataclass(frozen=True)
+class Letters:
+    """The letters script_guard bans and the letters it permits, as merged code point ranges."""
+
+    banned: Ranges
+    permitted: Ranges
+
+
+@lru_cache(maxsize=8)
+def guarded_letters(forbid: tuple[str, ...] = (), allow: tuple[str, ...] = ()) -> Letters:
+    """Every letter, sorted into banned and permitted by the one list given."""
+    is_banned = _forbidden(ranges_of(forbid)) if forbid else _outside({name.upper() for name in allow})
+    letters = [chr(code_point) for code_point in range(LAST_CODE_POINT + 1)
+               if unicodedata.category(chr(code_point))[0] == LETTER]
+    verdicts = [(ord(letter), is_banned(normalized_letters(letter))) for letter in letters]
+    return Letters(merged((point, point) for point, ban in verdicts if ban),
+                   merged((point, point) for point, ban in verdicts if not ban))
+
+
+def normalized_letters(letter: str) -> str:
+    """The letters of the character's NFKC form; the character itself when that form has none."""
+    form = "".join(part for part in unicodedata.normalize("NFKC", letter) if unicodedata.category(part)[0] == LETTER)
+    return form or letter
+
+
+def _forbidden(ranges: Ranges) -> Callable[[str], bool]:
+    return lambda letters: any(in_ranges(ord(letter), ranges) for letter in letters)
+
+
+def _outside(words: set[str]) -> Callable[[str], bool]:
+    return lambda letters: any(not words & set(unicodedata.name(letter, "").split()) for letter in letters)
 
 
 @dataclass(frozen=True)
@@ -35,10 +122,11 @@ class LeadByte:
 
     length: int          # bytes in the whole character
     payload_mask: int    # the bits of the lead byte that belong to the code point
+    lowest: int          # the smallest code point UTF-8 writes with this many bytes
 
 
 # Lowest lead byte of each character length, longest first.
-LEAD_BYTES = ((0xF0, LeadByte(4, 0x07)), (0xE0, LeadByte(3, 0x0F)), (0xC2, LeadByte(2, 0x1F)))
+LEAD_BYTES = ((0xF0, LeadByte(4, 0x07, 0x10000)), (0xE0, LeadByte(3, 0x0F, 0x800)), (0xC2, LeadByte(2, 0x1F, 0x80)))
 CONTINUATION_MASK = 0xC0
 CONTINUATION_MARK = 0x80
 CONTINUATION_PAYLOAD = 0x3F
@@ -67,30 +155,29 @@ def unfinished_tail(token: bytes) -> bytes:
     return token[start:]
 
 
-def reachable(tail: bytes, ranges) -> bool:
-    """Whether some character that starts with `tail` lies in `ranges`."""
+def completions(tail: bytes) -> tuple[int, int]:
+    """The lowest and highest code point a character that starts with `tail` can have. An overlong start, which no
+    character completes, gives an empty range (lowest above highest)."""
     lead = lead_of(tail[0])
     known = tail[0] & lead.payload_mask
     for byte in tail[1:]:
         known = (known << CONTINUATION_BITS) | (byte & CONTINUATION_PAYLOAD)
     missing_bits = CONTINUATION_BITS * (lead.length - len(tail))
     low = known << missing_bits
-    high = low | ((1 << missing_bits) - 1)
-    return any(low <= range_high and range_low <= high for range_low, range_high in ranges)
+    return max(low, lead.lowest), low | ((1 << missing_bits) - 1)
 
 
-def banned(token: bytes, ranges) -> bool:
-    """A token is banned when it holds a forbidden character or starts one at its end.
-
-    A model with a byte-level vocabulary can assemble a character from several
-    tokens. Banning every token that starts a forbidden character without
-    finishing it closes that path; it also bans the start of any other
-    character that shares those leading bytes.
-    """
-    if count_in(token.decode("utf-8", errors="ignore"), ranges):
+def banned(token: bytes, letters: Letters) -> bool:
+    """A token is banned when it holds a banned letter, or ends in a sequence only a banned letter can complete."""
+    if count_in(token.decode("utf-8", errors="ignore"), letters.banned):
         return True
     tail = unfinished_tail(token)
-    return bool(tail) and reachable(tail, ranges)
+    if not tail:
+        return False
+    low, high = completions(tail)
+    if low > high:
+        return False                     # an overlong start: no character completes it
+    return overlaps(low, high, letters.banned) and not overlaps(low, high, letters.permitted)
 
 
 def gbnf_escape(code_point: int) -> str:
@@ -111,34 +198,52 @@ class ScriptGuard(Technique):
 
     @dataclass(frozen=True)
     class Params:
-        forbid: tuple[str, ...]
+        forbid: tuple[str, ...] = ()
+        allow: tuple[str, ...] = ()
         phase: str = "all"
 
         def __post_init__(self) -> None:
-            object.__setattr__(self, "forbid", tuple(self.forbid))
-            unknown = [name for name in self.forbid if name not in SCRIPTS]
-            if not self.forbid or unknown:
-                raise ValueError(f"forbid must name scripts from {sorted(SCRIPTS)}; got {list(self.forbid)}")
+            object.__setattr__(self, "forbid", _lower_case(self.forbid))     # names are read case-insensitively
+            object.__setattr__(self, "allow", _lower_case(self.allow))
+            if bool(self.forbid) == bool(self.allow):
+                raise ValueError("give exactly one of forbid and allow")
+            _check_names("forbid", self.forbid, SCRIPTS)
+            _check_names("allow", self.allow, ALLOWABLE)
             Phase(self.phase)
+
+        def mode(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
+            """The one list given, as the output check's parameters."""
+            return (("forbid", self.forbid),) if self.forbid else (("allow", self.allow),)
 
     def requires(self, params) -> frozenset:
         return frozenset()                    # it needs only the vocabulary
 
     def prepare(self, model, checkpoint, params, store):
-        ranges = ranges_of(params.forbid)
+        letters = guarded_letters(params.forbid, params.allow)
 
         def build():
             vocabulary = store.vocabulary(checkpoint)
-            return [token_id for token_id, token in enumerate(vocabulary) if banned(token, ranges)]
+            return [token_id for token_id, token in enumerate(vocabulary) if banned(token, letters)]
 
-        return {"mask": store.derived(self.name, sorted(params.forbid), checkpoint, build)}
+        key = {"rule": MASK_RULE, **{name: sorted(names) for name, names in params.mode()}}
+        return {"mask": store.derived(self.name, key, checkpoint, build)}
 
     def realizations(self, model, params, prepared):
+        """A token mask; with `forbid` also a GBNF grammar. `allow` has no grammar."""
         phase = Phase(params.phase)
-        ranges = ranges_of(params.forbid)
-        count = OutputCheck("script_count", (("forbid", params.forbid),))
-        return [
-            Realization("token_mask", (TokenMask((prepared["mask"],), phase), count), Guarantee.HARD),
-            Realization("grammar", (Constraint("grammar", gbnf_outside(ranges), phase, "gbnf"), count),
-                        Guarantee.HARD),
-        ]
+        count = OutputCheck("script_count", params.mode())
+        mask = Realization("token_mask", (TokenMask((prepared["mask"],), phase), count), Guarantee.HARD)
+        if params.allow:
+            return [mask]
+        grammar = Constraint("grammar", gbnf_outside(guarded_letters(params.forbid).banned), phase, "gbnf")
+        return [mask, Realization("grammar", (grammar, count), Guarantee.HARD)]
+
+
+def _lower_case(names) -> tuple[str, ...]:
+    return tuple(str(name).lower() for name in names)
+
+
+def _check_names(field: str, names: tuple[str, ...], known) -> None:
+    unknown = [name for name in names if name not in known]
+    if unknown:
+        raise ValueError(f"{field} must name scripts from {sorted(known)}; got {list(names)}")

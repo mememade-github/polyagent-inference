@@ -159,7 +159,7 @@ class Technique(ABC):
         # most preferred first
 ```
 
-A technique class registers itself with `@register` under its `name`. The measure a technique claims (section 12) is not implemented yet.
+A technique class registers itself with `@register` under its `name`. A technique declares no measure of its own yet; its effect is read from `measure` or `evaluate` runs with it and without it (section 12).
 
 `HARD` meets a need for `SOFT`; there are only these two levels. An `OutputCheck` carries no guarantee level: the gateway reports its result under `checks`.
 
@@ -170,7 +170,7 @@ A technique has one scope, and a realization never mixes scopes:
 
 A realization must achieve the stated purpose without an effect the profile did not ask for. A fallback that turns reasoning off to make a token ban possible is not a realization of the ban.
 
-Example, a quality technique with three realizations:
+Example, a quality technique with two realizations:
 
 ```python
 class ScriptGuard(Technique):
@@ -180,26 +180,28 @@ class ScriptGuard(Technique):
 
     @dataclass(frozen=True)
     class Params:
-        forbid: tuple[str, ...]              # script names: Han, Hiragana, Katakana, Cyrillic, Hangul
+        forbid: tuple[str, ...] = ()         # scripts kept out: han, hiragana, katakana, cyrillic, hangul
+        allow: tuple[str, ...] = ()          # or the scripts whose letters may appear: hangul, latin, greek
         phase: str = "all"                   # "all" | "answer"
 
     def requires(self, p):
         return frozenset()                   # it needs only the vocabulary
 
     def prepare(self, model, checkpoint, p, store):
-        build = lambda: [i for i, token in enumerate(store.vocabulary(checkpoint)) if banned(token, ranges_of(p.forbid))]
-        return {"mask": store.derived(self.name, sorted(p.forbid), checkpoint, build)}
+        letters = guarded_letters(p.forbid, p.allow)       # banned and permitted letters
+        build = lambda: [i for i, token in enumerate(store.vocabulary(checkpoint)) if banned(token, letters)]
+        return {"mask": store.derived(self.name, ..., checkpoint, build)}
 
     def realizations(self, model, p, prepared):
-        count = OutputCheck("script_count", (("forbid", p.forbid),))
-        return [
-            Realization("token_mask", (TokenMask((prepared["mask"],), Phase(p.phase)), count), Guarantee.HARD),
-            Realization("grammar", (Constraint("grammar", gbnf_outside(ranges_of(p.forbid)), Phase(p.phase), "gbnf"),
-                                    count), Guarantee.HARD),
-        ]
+        count = OutputCheck("script_count", p.mode())        # (("forbid", ...),) or (("allow", ...),)
+        mask = Realization("token_mask", (TokenMask((prepared["mask"],), Phase(p.phase)), count), Guarantee.HARD)
+        if p.allow:
+            return [mask]
+        grammar = Constraint("grammar", gbnf_outside(guarded_letters(p.forbid).banned), Phase(p.phase), "gbnf")
+        return [mask, Realization("grammar", (grammar, count), Guarantee.HARD)]
 ```
 
-A token is banned when it holds a forbidden character or ends inside the first bytes of one. The regular-expression realization the design names is not implemented: llama.cpp b13043 has no regex field (L9), and on vLLM the grammar realization covers the same purpose.
+Exactly one of `forbid` and `allow` is given. Only letters are judged (Unicode general category L), each after compatibility normalization (NFKC), so `ℓ`, `ª`, `ʰ` and full-width Latin count as Latin and the micro and ohm signs as Greek. Combining marks, digits, punctuation, symbols, emoji (with variation selectors and keycaps) and white space are never banned as tokens and never counted; those that share a lead byte only with banned letters cannot be spelled. On the Qwen4 vocabulary that is 825 characters in `allow` mode (`hangul`, `latin`, `greek`): 541 digits, signs and punctuation of the Indic, Thai, Lao and Tibetan scripts under lead byte e0 (U+0816 to U+0FDA), 217 of Arabic, Hebrew and Syriac, and the 64 hexagram symbols U+4DC0 to U+4DFF; in `forbid` mode (`han`, `hiragana`, `katakana`) only the 64 hexagram symbols. Script names are read case-insensitively and written in lower case. `forbid` bans the letters inside the named scripts' code point blocks; `allow` (`hangul`, `latin`, `greek`) bans every letter whose normalized form has a letter whose Unicode name holds none of the allowed names as a word. Category, name and normalization come from Python's own Unicode database, so a character newer than that database counts as unassigned and is never banned. A token is banned when it holds a banned letter, or when it ends in an incomplete UTF-8 sequence that a banned letter can complete and no permitted letter can. So no token that holds a banned letter can be emitted, and every permitted letter stays spellable; a banned letter can still be spelled byte by byte through a lead byte it shares with a permitted letter (kana and the Hangul compatibility jamo share one), and the output check counts what gets through. On the Qwen4 vocabulary (248,077 tokens) the `allow` mask for `["hangul", "latin", "greek"]` holds 95,944 ids; every Hangul syllable, compatibility jamo, printable ASCII character and Greek letter stays spellable, and no unbanned token holds a Han or kana letter. `allow` has no grammar realization; the grammar of `forbid` excludes exactly the banned letters. The regular-expression realization the design names is not implemented: llama.cpp b13043 has no regex field (L9), and on vLLM the grammar realization covers the same purpose.
 
 Every realization carries the phase the profile asked for. Whether an engine can deliver a mask or a constraint in that phase, and which grammar dialects it accepts, is the adapter's answer, not the technique's.
 
@@ -284,16 +286,17 @@ A profile is a JSON file. The bundled `profiles/examples/qwen4-rtx5090-chat.json
   "engine": {"name": "vllm", "release": "0.35.0rc1.dev499+gf07ca0633",
              "image": "vllm/vllm-openai@sha256:7678c1f0bd1f042e0b9e8069dfa91005dc75c649e4352f540698aa0e4fc05f1d"},
   "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64, "gpu_total_gb": 31.8, "gpu_memory_gb": 26.0, "shm_gb": 16},
-  "serving": {"context_tokens": 32768, "parallel": 8},
+  "serving": {"context_tokens": 32768, "parallel": 16},
   "techniques": [
     {"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
-    {"use": "prefix_cache"},
-    {"use": "script_guard", "params": {"forbid": ["Han", "Hiragana", "Katakana"], "phase": "answer"}, "policy": "optional"},
+    {"use": "script_guard", "params": {"allow": ["hangul", "latin", "greek"], "phase": "answer"}, "policy": "optional"},
     {"use": "sampling_preset", "params": {"task": "chat"}},
-    {"use": "reasoning_policy", "params": {"effort": "none"}, "policy": "default"}
+    {"use": "reasoning_policy", "params": {"budget": 256}, "policy": "default"}
   ]
 }
 ```
+
+Two more bundled profiles differ from it only where stated: `qwen4-rtx5090-dedicated-chat` (the engine has the whole card: `gpu_memory_gb` 29.4, `parallel` 32) and `qwen4-rtx5090-dedicated-mtp-chat` (`gpu_memory_gb` 29.0, `parallel` 8, `speculative_decoding` method `mtp` with one draft token).
 
 The schema is closed: an unknown key rejects the profile, and `hardware` values are type-checked. `hardware` takes `gpus` (a whole number: any positive count gives the engine container all GPUs of the host, 0 none), `cpus`, `memory_gb` (container memory limit; host memory for the fit check without GPUs), `gpu_memory_gb` and `gpu_total_gb` (a budget on a GPU shared with other processes; on vLLM they become a fixed KV cache size and `--gpu-memory-utilization` of their ratio) and `shm_gb`; every amount is a positive number, and a GPU budget names both its share and the card's total, the share at most the total. A profile names a bundled example by its name or a JSON file by its path; a served profile pins its image by digest.
 
@@ -367,13 +370,13 @@ The catalogue is closed: adapters and the planner know every member. It grows by
 | `Weights` | process | `weights` | which checkpoint variant is loaded; contributed by the profile's `checkpoint` |
 | `Capacity` | process | `capacity` | context length for one sequence and the number of parallel sequences; contributed by the profile's `serving` block |
 | `KVCachePrecision` | process | `kv_cache` | data type of the attention cache |
-| `Speculation` | process | `speculation` | speculative decoding: method, draft checkpoint or prediction head, draft length |
-| `PrefixCache` | process | `prefix_cache` | reuse of a shared prompt prefix |
+| `Speculation` | process | `speculation` | speculative decoding: method (the checkpoint's prediction head, or n-gram matches in the text so far), draft length; for n-gram the shortest and longest match |
 | `TokenMask` | request | none; the adapter unites masks of one phase | forbid a set of token ids, in one phase |
 | `TokenBias` | request | none; the adapter sums biases | add a bias to listed token ids |
 | `Constraint` | request | `format` | constrained decoding in one phase: JSON schema, JSON object, or grammar with a named dialect (implemented); regular expression and choice (designed, not implemented) |
 | `Sampling` | request | one per field set | temperature, nucleus and top-k values, penalties, seed, stop, length limit |
-| `Reasoning` | request | `reasoning.effort` | reasoning effort; `none` turns reasoning off (a token budget is designed, not implemented) |
+| `Reasoning` | request | `reasoning.effort`; effort `none` also takes `reasoning.budget` | reasoning effort; `none` turns reasoning off |
+| `ReasoningBudget` | request | `reasoning.budget` | the most tokens the model reasons before it must answer |
 | `ToolCalls` | request | `tools` | tool definitions and tool choice; needs tool-call parsing set up at launch (not implemented) |
 | `PromptPatch` | gateway | none; stacks in order | change the messages before the engine renders them (not implemented) |
 | `OutputCheck` | gateway | none; stacks in order | validate the finished output and record the result |
@@ -401,7 +404,6 @@ Starting declarations per engine release. Every cell cites a fact from section 1
 | `Capacity` | `-c`, `-np`; the README gives a slot's context as `-c` divided by `-np` (L6) | `--max-model-len`, `--max-num-seqs` (V7); how each maps to a per-sequence context is to be probed | `--context-length`, `--max-running-requests` (S5); how each maps to a per-sequence context is to be probed |
 | `KVCachePrecision` | not declared by the adapter. Documented: `-ctk`, `-ctv` (L6) | `--kv-cache-dtype` (V7) | `--kv-cache-dtype` (S5) |
 | `Speculation` | not declared by the adapter. Documented: `--spec-type`, `--spec-draft-model` (L6) | `--speculative-config`; methods include `mtp`, `draft_model`, `ngram` and `suffix` (V7) | `--speculative-algorithm` (S5); `UNO` excludes grammar decoding and logit bias (S7) |
-| `PrefixCache` | not declared by the adapter (the engine's default is on). Documented: `--cache-prompt`, on by default; request `cache_prompt` (L6) | `--enable-prefix-caching` (V7) | not checked |
 | `ToolCalls` | not checked | not declared; named and required tool choice use structured outputs and a tool parser set at launch (V13) | not checked |
 
 A cell marked "not checked" or "not declared by the adapter" is no declaration, so the adapter answers `Unsupported` for it and `plan` rejects a technique that needs it. A cell marked "to be probed" is a declaration whose evidence is documentation. Two consequences hold until the probes of section 12 have run: on llama.cpp b13043 and SGLang v1.0.0 a `Constraint`, a caller's `response_format` included, is accepted only for a model without `REASONING_MARKERS`; and `tools` is rejected on every engine.
@@ -415,13 +417,13 @@ Declarations of the vLLM release this service runs, `0.35.0rc1.dev499+gf07ca0633
 | `Weights` | checkpoint folder as the positional argument; for the `qwen4` family also `--trust-remote-code`, `--language-model-only`, `--reasoning-parser qwen4` | probe `identify`; installed `engine/arg_utils.py`, `reasoning/__init__.py`, `model_executor/models/registry.py` |
 | `Capacity` | `--max-model-len`, `--max-num-seqs` | probe `capacity` (the API reports `max_model_len`; it does not report the number of sequences) |
 | `KVCachePrecision` | `--kv-cache-dtype` (includes `nvfp4`); for `qwen4` also `--attention-config.indexer_kv_dtype fp8` (the Qwen4 indexer takes only bf16, its default, or fp8) | installed `config/cache.py`, `config/attention.py`, `models/qwen4_exp/nvidia/qsa_indexer.py`; the profile launched with these flags |
-| `Speculation` | `--speculative-config` with method `mtp` | installed `config/speculative.py`; no probe; on this build the engine loaded the MTP head and then stopped at start for lack of KV cache memory at the bundled profile's budget; MTP served requests only on the earlier build (section 14) |
-| `PrefixCache` | `--enable-prefix-caching` | installed `engine/arg_utils.py`; the profile launched with it |
+| `Speculation` | `--speculative-config` with method `mtp` (`num_speculative_tokens`) or `ngram` (also `prompt_lookup_min`, `prompt_lookup_max`; each defaults to the other, else 5) | installed `config/speculative.py`; no probe of its own. On this build MTP with one draft token started and served with `gpu_memory_gb` 29.0 (at 26.0 it stopped at start for lack of KV cache memory); `ngram` with 4 tokens and a 5-token window started and passed all eight probes (D9, D17, D18) |
 | `TokenMask` | the plugin through `--logits-processors`, both phases, `HARD` | probes `token_mask_all`, `token_mask_answer` |
 | `TokenBias` | `logit_bias`, at most 1024 entries, clamped to ±100, `SOFT`; the gateway refuses more entries | installed `v1/worker/gpu/sample/logit_bias.py`, `sampling_params.py`; observed through the gateway: 1025 entries got HTTP 400 and the engine's request count did not change. The worker, not the frontend, checks the count; on the earlier build, with the same file, one such request sent straight to the engine stopped it (section 14) |
 | `Constraint` | `response_format` (JSON schema, JSON object); `structured_outputs` with `grammar` in GBNF; with `--structured-outputs-config.enable_in_reasoning` unset it binds the answer; set to `true` it binds the whole output | `response_format`: probes `constraint_json_schema`, `constraint_phase` (an output that reasons and one that does not); `structured_outputs`: probe `constraint_script_grammar` (the grammar `script_guard` emits); the `true` variant: installed `config/structured_outputs.py` |
 | `Sampling` | request fields of V12 | installed `entrypoints/openai/chat_completion/protocol.py`; the engine applies the checkpoint's `generation_config.json` as its defaults (logged on the earlier build) |
-| `Reasoning` | `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; for Qwen4 the parser turns thinking off for `off` or `none`); the engine's `thinking_token_budget` (D5) is not declared; the response field is `reasoning`, returned as `reasoning_content` | probe `reasoning_field`; installed `protocol.py`, `parser/qwen4.py`; through the gateway, no `reasoning_effort` gave no reasoning (the profile's `none`) and `high` gave reasoning |
+| `Reasoning` | `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; for Qwen4 the parser turns thinking off for `off` or `none`); the response field is `reasoning`, returned as `reasoning_content` | probe `reasoning_field`; installed `protocol.py`, `parser/qwen4.py`; through the gateway, with the profile's effort then `none`, no `reasoning_effort` gave no reasoning and `high` gave reasoning |
+| `ReasoningBudget` | request `thinking_token_budget` (a whole number; the worker ends the reasoning once that many reasoning tokens are spent) | installed `sampling_params.py`, `v1/worker/gpu/sample/thinking_budget.py`; the engine accepted it on this build (D13); probe `reasoning_budget` passed in every launch that ran it on 2026-12-09 (budget 32: 32 reasoning tokens; without a budget 346 to 438 in the recorded lines) |
 | `ToolCalls` | not declared | |
 
 vLLM v0.35.0 has no Qwen4 architecture (`vllm/model_executor/models/registry.py` lists `Qwen4ExpForCausalLM` but not `Qwen4MoeForConditionalGeneration`) and no `qwen4` reasoning parser (`vllm/reasoning/__init__.py`), read at the tag. No model this service serves runs on it, so the adapter has no module for it; the build above is its only vLLM release. The development build it replaced appears only in section 14.
@@ -455,7 +457,7 @@ profile ─▶ fetch ─▶ plan ─▶ LaunchSpec ─▶ engine container ─�
 - The masks of one phase apply as their union. A mask file is never rewritten with other content under a name already used: the store names a file from the technique, its parameters and the checkpoint, and a probe writes under a fresh name. The processor therefore keeps one row per union of mask ids. A request with neither key leaves the processor off for that request. At admission a malformed id, a missing mask file, or an answer-phase request without `markers.json` fails the request (V4).
 - A position is in the answer phase unless the request's token history, which the interface exposes (V4), holds an open marker with no close marker after it. An output with no reasoning block is therefore masked from its first token, and a prompt whose template already opened the block starts inside it. Under speculative decoding a request owns one logits row per draft token (V4), so the phase is decided per row, counting the draft tokens of the step. The processor follows at most 8 draft tokens per step (it scans 9 committed tokens per step for markers) and refuses to start in an engine launched with more; `speculative_decoding` has the same bound.
 - The plugin reads `device`, `max_num_reqs`, `vocab_size`, `all_token_ids.gpu`, `prefill_len.np` and `total_len.gpu` of the request state; `idx_mapping`, `idx_mapping_np`, `expanded_idx_mapping`, `expanded_local_pos` and `input_ids` of the logits context; and `sampling_params.extra_args`.
-- Its unit tests (standard library `unittest`) cover an output that reasons, one that does not, a prompt whose template opened the block, draft rows, recycled slots, reserved ids and the draft bound; the tensor tests need torch. Inside the adopted image, on CPU, all 22 ran and passed (none skipped). The probes `token_mask_all` and `token_mask_answer` passed on both builds (section 12). Under speculative decoding they passed on the earlier build only, with an earlier version of the processor that scanned 32 tokens per step; the draft rows of this version are covered by the unit tests alone.
+- Its unit tests (standard library `unittest`) cover an output that reasons, one that does not, a prompt whose template opened the block, draft rows, recycled slots, reserved ids and the draft bound; the tensor tests need torch. Inside the adopted image, on CPU, all 22 ran and passed (none skipped). The probes `token_mask_all` and `token_mask_answer` passed on both builds (section 12). Under speculative decoding they passed on the earlier build with MTP and an earlier version of the processor that scanned 32 tokens per step, and on this build with n-gram drafting of 4 tokens and this version (D18).
 
 ## 7. Request path
 
@@ -528,20 +530,22 @@ src/polyagent_inference/
     vllm/       adapter, declarations builder, families, plugin paths, releases/ (one module per release; today the
                 release this service runs), probes
   techniques/   quality/ (script_guard, sampling_preset, reasoning_policy), speed/ (kv_cache_precision,
-                prefix_cache, speculative_decoding); importing the package registers them
+                speculative_decoding); importing the package registers them
   profiles/     profile schema and loader, examples/ (JSON)
   launch/       store (fetch, checkpoints, derived files), docker (LaunchSpec to container or Compose file),
                 helper (this command line in a container on the engine's network)
   api/          Chat Completions service, normalization, plan description, HTTP server
     ops/        gateway operations: the `script_count` output check
-  http.py       JSON over HTTP with the standard library
-  cli.py        fetch, plan, render, up, down, identify, serve, probe
+  measure/      streaming load (load.py, the bundled Korean prompts.json), multiple-choice evaluation and the
+                paired comparison (choice.py), percentiles (figures.py)
+  http.py       JSON over HTTP and the decoding of an event stream, with the standard library
+  cli.py        fetch, plan, render, up, down, identify, serve, probe, measure, evaluate
 plugins/        code that runs inside an engine process; one distribution per engine
   vllm/         package polyagent_vllm: the TokenMask logits processor, its tests (standard library unittest)
 tests/          package tests (pytest)
 ```
 
-Not implemented: `engines/sglang/`, `measure/` and the `measure` command, `PromptPatch` operations.
+Not implemented: `engines/sglang/`, measures declared per technique, `PromptPatch` operations.
 
 Each kind of addition has a known set of places.
 
@@ -571,13 +575,20 @@ These are the first users of the abstraction, not its boundary.
 | Domain | Technique | Scope | Policy when none is written | Needs from the model | Realizations, preferred first (as implemented) |
 |---|---|---|---|---|---|
 | speed | `kv_cache_precision` | process | `enforce` | none | `KVCachePrecision` |
-| speed | `speculative_decoding` | process | `enforce` | method `mtp` only, which needs `MTP_HEAD`, with 1 to 8 draft tokens; draft-model and n-gram methods are not implemented | `Speculation` |
-| speed | `prefix_cache` | process | `enforce` | none | `PrefixCache` |
-| quality | `script_guard` | request | `enforce` | vocabulary | `TokenMask`; `Constraint` by GBNF grammar (on an engine only once `constraint_script_grammar` has passed there; removed for an engine where it fails); each with the `script_count` `OutputCheck`. The regular-expression realization is not implemented |
-| quality | `reasoning_policy` | request | `default` | `REASONING_MARKERS` | `Reasoning` (its one parameter is `effort`) |
+| speed | `speculative_decoding` | process | `enforce` | method `mtp`, which needs `MTP_HEAD`, or `ngram`, which needs nothing (with `lookup_min` and `lookup_max`); 1 to 8 draft tokens; the draft-model method is not implemented | `Speculation` |
+| quality | `script_guard` | request | `enforce` | vocabulary | with `forbid`: `TokenMask`, then `Constraint` by GBNF grammar (on an engine only once `constraint_script_grammar` has passed there; removed for an engine where it fails); with `allow`: `TokenMask` only; each with the `script_count` `OutputCheck`. The regular-expression realization is not implemented |
+| quality | `reasoning_policy` | request | `default` | `REASONING_MARKERS` | `Reasoning` and `ReasoningBudget`, from its parameters `effort` and `budget` (at least one) |
 | quality | `sampling_preset` | request | `default` | a preset in `ModelSpec.sampling` | `Sampling` |
 
-No technique has a measure yet (section 12); the observed runs of section 14 measured `script_guard` and the engine by hand.
+A caller's `reasoning_effort` replaces the policy's effort and leaves its budget in place, unless the caller's effort is `none`: that turns reasoning off, so the budget is not sent either, and the report lists as overridden the slots the policy set. On vLLM `0.35.0rc1.dev499+gf07ca0633` a budget is what makes reasoning usable for short answers: without one, 102 of 500 multiple-choice answers never finished within 2,048 tokens; with 256 every answer finished (D13). The bundled profiles use 256: 64 lost significantly, and 128 was 0.024 lower, within noise (figures below). On the dedicated profile (500 questions, concurrency 32, guard on with the earlier guard rule of the previous tree), against 256 at 0.722 (a repeat gave 0.732): 64 lost, 0.650 (McNemar p 1.1e-4); 128 (0.698, p 0.19) and 512 (0.748, p 0.13) were within noise; reasoning off gave 0.582 (p 7.6e-10). The runs took 22, 33, 48 and 69 s for 64, 128, 256 and 512.
+
+`script_guard` with `forbid` keeps named scripts out but lets everything else in: on the same build the guard against Han, Hiragana and Katakana left 18 of 48 free-text answers with letters of other scripts or symbols, and the model put in more Latin words instead. An `allow` list of the scripts the answer should be in (`["hangul", "latin", "greek"]` for Korean) bans every other letter instead; its observed effect is in section 14.
+
+`speculative_decoding` with `ngram` pays only when the answer copies long spans of the prompt, as when a given text is returned with a few edits, and it about halves the KV cache. Through the gateway with reasoning on (budget 256, guard on with the previous tree's rule), copy-heavy output was 1.9 times faster at concurrency 1 and 1.5 times at 8 (385 and 1,654 tokens per second against 202 and 1,088); ordinary chat became slower (section 14); without reasoning the copy-heavy gain was 2.0 to 2.6 times (D18). MTP pays at low concurrency on a card the engine has to itself, as long as the requests fit its smaller KV cache (D17).
+
+`kv_cache_precision` `nvfp4` stays: it holds about twice the tokens of the engine's default at the same speed and accuracy (section 14).
+
+No technique declares a measure of its own yet (section 12): its effect is read from a `measure` or `evaluate` run against a control run with `--without`.
 
 Two things that might be expected here are elsewhere:
 
@@ -601,11 +612,18 @@ The service has no authentication and is meant for trusted networks. The design 
 
 A declaration read from documentation is a starting point, not knowledge of behaviour.
 
-- **Probes.** Each `Capability` is to have a probe in its engine package (`Speculation`, `KVCachePrecision`, `PrefixCache`, `Sampling`, `TokenBias` and, on vLLM, the whole-output `Constraint` variant have none yet; their evidence is the engine's source, or for llama.cpp b13043's `Sampling` and `TokenBias` its README; vLLM's `TokenBias` keeps documentation evidence, because no probe sends input over its entry limit): a small executable check against the real engine container at the declared release (`probe` command). A probe for `TokenMask` masks the ids of one greedy generation and asserts none comes back; a phase probe checks, per model family, where a constraint or a mask starts to bind, on an output that reasons and on one that does not. `evidence` records whether a declaration rests on documentation or on a probe, and both the plan output and every response show the difference. Moving to a new engine release means writing its declarations and running the probes; behaviour that changed shows up as a failed probe.
+- **Probes.** Each `Capability` is to have a probe in its engine package (`Speculation`, `KVCachePrecision`, `Sampling`, `TokenBias` and, on vLLM, the whole-output `Constraint` variant have none yet; their evidence is the engine's source, or for llama.cpp b13043's `Sampling` and `TokenBias` its README; vLLM's `TokenBias` keeps documentation evidence, because no probe sends input over its entry limit): a small executable check against the real engine container at the declared release (`probe` command). A probe for `TokenMask` masks the ids of one greedy generation and asserts none comes back; a phase probe checks, per model family, where a constraint or a mask starts to bind, on an output that reasons and on one that does not. `evidence` records whether a declaration rests on documentation or on a probe, and both the plan output and every response show the difference. Moving to a new engine release means writing its declarations and running the probes; behaviour that changed shows up as a failed probe.
 - **No probe sends input over a declared limit.** An engine may fail on it for every caller, as the vLLM development build of section 14 did. A limit is evidenced by the engine's source and enforced by the adapter, and a unit test shows that the adapter refuses one entry more than the limit before anything is sent.
-- **Observed.** llama.cpp b13043 (`server-b13043`, Qwen2.5-0.5B-Instruct Q4_K_M, CPU): `identify`, `capacity` (`-c` 8192 with `-np` 2 gives each slot 4096), `token_mask`, `constraint_json_schema` and a two-word GBNF choice passed; later the same day `constraint_script_grammar`, which replaced the two-word probe, passed (forbidden characters 0). vLLM `0.1.dev26393+gf247de72b`: `identify`, `capacity`, `constraint_json_schema`, a regular-expression and a two-word GBNF probe (both since removed with the mechanisms they covered), `constraint_phase`, `token_mask_all`, `token_mask_answer` and `reasoning_field` passed; `token_mask_all`, `token_mask_answer`, `constraint_json_schema` and `reasoning_field` passed again with MTP speculative decoding on. An earlier limit probe stopped the engine and was removed; the gateway's refusal of 1025 `logit_bias` entries was then observed on the server (HTTP 400, no engine request). In the final verification all eight probes, `constraint_script_grammar` included, passed on that build and on `0.35.0rc1.dev499+gf07ca0633`, the release this service runs. vLLM v0.35.0 and SGLang v1.0.0 have not been run.
-- **Technique acceptance.** A technique is accepted on its measure, with a control: the same inputs with the technique off. `script_guard` is accepted on the rate of forbidden characters, not on the presence of a request field.
-- **Speed.** `measure/` (not implemented) is to record time to first token, time per output token and throughput for two profiles that differ in one element. A speed element is accepted on that difference on the target hardware, together with the quality measures of the same two profiles, because a quantized checkpoint or a lower cache precision can change the output. The same harness measures the gateway's own overhead against the engine called directly.
+- **Observed.** llama.cpp b13043 (`server-b13043`, Qwen2.5-0.5B-Instruct Q4_K_M, CPU): `identify`, `capacity` (`-c` 8192 with `-np` 2 gives each slot 4096), `token_mask`, `constraint_json_schema` and a two-word GBNF choice passed; later the same day `constraint_script_grammar`, which replaced the two-word probe, passed (forbidden characters 0). vLLM `0.1.dev26393+gf247de72b`: `identify`, `capacity`, `constraint_json_schema`, a regular-expression and a two-word GBNF probe (both since removed with the mechanisms they covered), `constraint_phase`, `token_mask_all`, `token_mask_answer` and `reasoning_field` passed; `token_mask_all`, `token_mask_answer`, `constraint_json_schema` and `reasoning_field` passed again with MTP speculative decoding on. An earlier limit probe stopped the engine and was removed; the gateway's refusal of 1025 `logit_bias` entries was then observed on the server (HTTP 400, no engine request). In the final verification all eight probes of that time, `constraint_script_grammar` included, passed on that build and on `0.35.0rc1.dev499+gf07ca0633`, the release this service runs; with `reasoning_budget` added, all nine passed there with each bundled Qwen4 profile. vLLM v0.35.0 and SGLang v1.0.0 have not been run.
+- **Technique acceptance.** A technique is accepted on its measure, with a control: the same inputs with the technique off. `script_guard` is accepted on the rate of forbidden characters, not on the presence of a request field. `measure --without TECHNIQUE` sends the gateway's per-request switch for the control run, and reads each output check's total from the gateway's report rather than counting again. `evaluate` scores multiple-choice questions from the operator's own file (none ship with the repository); with `--against` an earlier run, it gives the questions right only in the earlier run (b), right only in this one (c), and the exact two-sided McNemar p (binomial, n = b + c).
+- **Speed.** `measure` sends a closed-loop streaming load to the gateway or to an engine, one concurrency level after another. Per level it records time to first token (median, p95, p99), time per output token (mean, p99), the p99 gap between consecutive streamed chunks, output tokens per second over the level's wall time, and the answers ended at the length limit; `--slo-ttft-p99` and `--slo-tpot-p99` mark the levels that meet them (a level with a failed request meets none) and name the one with the highest throughput. Two profiles that differ in one element are compared on these figures. A speed element is accepted on that difference on the target hardware, together with the quality measures of the same two profiles, because a quantized checkpoint or a lower cache precision can change the output. The same harness measures the gateway's own overhead against the engine called directly.
+- **Order of measurement.** A configuration is measured in this order, which follows Uday Kamath's "From $19 to $0.16: a step-by-step guide":
+  1. the operating point: a `measure` sweep over concurrency against a latency bound (`--slo-ttft-p99`, `--slo-tpot-p99`), which names the highest throughput that meets it. A profile's `parallel` is the engine's cap on running requests, not the operating point; for the bundled profiles section 14 gives the measured levels;
+  2. prefix reuse: whether requests that share a prefix reuse it, and in what units (on the vLLM build of section 13, whole blocks, D14);
+  3. the worst stall: the largest gap in running streams when a long prompt arrives (D16);
+  4. then speculative decoding and precision changes, each measured at the real concurrency of step 1 and each with a paired accuracy check (`evaluate --against`).
+
+  A single run's accuracy difference below about 0.03 is within this engine's repeat noise (section 14).
 - **Model support.** Whether an engine release can load a given model architecture is known only from a launch. Section 14 records the launches observed; the planner does not record them yet.
 
 ## 13. Engine facts
@@ -631,7 +649,7 @@ Read on 2026-12-09 from each repository at the named tag, and for the vLLM devel
 | V13 | Named function calling "will use the structured outputs backend", and `tool_choice='required'` "uses structured outputs and needs a tool parser". The parser named by `--tool-call-parser` is loaded only when `--enable-auto-tool-choice` is also set. | `docs/features/tool_calling.md` |
 | V14 | The registry has no `Qwen4MoeForConditionalGeneration` architecture, and the reasoning parsers have no `qwen4` entry. | `vllm/model_executor/models/registry.py`; `vllm/reasoning/__init__.py` |
 
-**vLLM `0.35.0rc1.dev499+gf07ca0633`**, the release this service runs (image `vllm/vllm-openai@sha256:7678c1f0bd1f042e0b9e8069dfa91005dc75c649e4352f540698aa0e4fc05f1d`; torch 2.14.0+cu130, Python 3.14.10; the source is the package installed in the image, paths relative to the `vllm` package). Observed: the verification of section 14, 2026-12-09.
+**vLLM `0.35.0rc1.dev499+gf07ca0633`**, the release this service runs (image `vllm/vllm-openai@sha256:7678c1f0bd1f042e0b9e8069dfa91005dc75c649e4352f540698aa0e4fc05f1d`; torch 2.14.0+cu130, Python 3.14.10; the source is the package installed in the image, paths relative to the `vllm` package). Observed: on 2026-12-09, by the probes of section 12 and the runs of section 14.
 
 | Id | Fact | Source | Observed |
 |---|---|---|---|
@@ -647,6 +665,12 @@ Read on 2026-12-09 from each repository at the named tag, and for the vLLM devel
 | D10 | A dotted flag's value is read as JSON, else as a human-readable size (such as `80g` or `1k`), else as text: `--attention-config.indexer_kv_dtype fp8` gives "fp8", `--structured-outputs-config.enable_in_reasoning true` gives `true`. | `utils/argparse_utils.py` | launched with the first |
 | D11 | The Qwen4 QSA indexer on NVIDIA takes `indexer_kv_dtype` bf16 (its value for "auto") or fp8 and refuses others. | `models/qwen4_exp/nvidia/qsa_indexer.py` | launched with fp8 |
 | D12 | `--enable-auto-tool-choice` and `--tool-call-parser` are front-end options. | `entrypoints/common/cli_args.py` | |
+| D13 | `thinking_token_budget` is a whole number of at least 0, or -1 for none; once a request has spent that many reasoning tokens the worker ends its reasoning. | `sampling_params.py`; `v1/worker/gpu/sample/thinking_budget.py` | accepted in the chat request. 500 multiple-choice questions, concurrency 32, 2,048 output tokens: reasoning off 0.536; on without a budget 0.666, with 102 answers ended at the length limit; budget 256 0.734 (174 reasoning tokens on average); budget 1024 0.758 (438); each against reasoning off, McNemar p 3.8e-7, 1.0e-16, 2.1e-19 |
+| D14 | Prefix caching is on by default and works in blocks: `vllm:cache_config_info` reports `enable_prefix_caching="True"` and `block_size="2112"`. | the engine's `/metrics` | with and without `--enable-prefix-caching` alike: 16 sequential requests sharing a 4,118-token system prompt hit 31,680 tokens (15 × 2,112, one block each); first token 286 / 277 ms for the first request, median 113 / 113 ms for the others |
+| D15 | `VLLM_BATCH_INVARIANT=1` asks for results independent of batch composition, on GPUs of compute capability 9.0 or higher. | `envs.py` | the engine refuses it for the Qwen4 checkpoint and exits at start: `RuntimeError: VLLM batch_invariant mode is not supported for GDN_ATTN.` |
+| D16 | `--max-num-batched-tokens` caps the tokens of one scheduler step; set to 512, the engine logged "Chunked prefill is enabled with max_num_batched_tokens=512." (the saved logs of the other runs do not show the wording). | the engine's log | eight running streams, then one 16,112-token prompt: the largest gap between two chunks of a running stream was 79 ms without the flag, 150 ms with 2048 and 130 ms with 512 (one run each) |
+| D17 | MTP drafts with the checkpoint's prediction head (D9). | `config/speculative.py` | with one draft token, `gpu_memory_gb` 29.0 and 32 sequences the engine started with a KV cache of 139,863 tokens and ran about 12 of 32 requests at once, the rest queued; per-position acceptance 0.642; 274 tokens per second for one request, 1,283 at concurrency 8. With 8 sequences, as in the bundled `qwen4-rtx5090-dedicated-mtp-chat`: KV cache 151,851 tokens; its throughput is in section 14. Two draft tokens were no faster than one: acceptance at the second position was about 0.2 |
+| D18 | Method `ngram` drafts from matches in the prompt and output; `prompt_lookup_min` and `prompt_lookup_max` each default to the other, else 5. | `config/speculative.py` | with 4 tokens and a 5-token window: started, all eight probes passed; KV cache 215,474 tokens against 394,078 without; copy-heavy load (return a 1,500-character passage with three words replaced) 518 / 2,180 tokens per second at concurrency 1 / 8 against 202 / 1,069 without, acceptance about 0.56 per position; ordinary chat 168 / 723 against 201 / 972, acceptance 0.01 |
 
 **SGLang v1.0.0** (`sgl-project/sglang`, tag `v1.0.0`)
 
@@ -680,62 +704,47 @@ Read on 2026-12-09 from each repository at the named tag, and for the vLLM devel
 
 Observed on `server-b13043` (section 12): L1 (`response_format` with `json_schema` on the chat endpoint), L2 (`logit_bias` with `false`), L3 (a GBNF `grammar`), L6 (`-m`; `-c` divided by `-np` per slot, from `/props` and `/slots`) and L11 (`build_info` `b13043-6606b17dd`). Also observed there: the chat endpoint ignores `return_tokens`, while `/completion` returns the generated ids and the chat endpoint returns them under `logprobs.content[].id`.
 
-## 14. Observed runs
+## 14. Observed operation
 
-Date 2026-12-09. Each engine was planned and launched with the command line of this repository. The `measure` command is still not implemented: the vLLM speed and character figures come from a standard-library script that is not part of this repository. It sent streaming chat requests with 24 fixed Korean prompts (12 general, 12 that tempt the model toward Chinese characters or Japanese), alternating. Time to first token is the first reasoning or answer delta; time per output token is (last − first) / (tokens − 1), with token counts from the stream's usage record; tokens per second is the run's total output tokens over its wall time; characters are counted in the answer text only, with the ranges `script_guard` uses.
+Figures from the product's `measure` and `evaluate` (section 12) on vLLM `0.35.0rc1.dev499+gf07ca0633` (image of section 13), checkpoint `TechPrototyper/Qwen4-35B-A3B-NVFP4-W4A16-vllm` at commit `4fde50260d4d362626f4f8a4527187393d6ee8d0`, one RTX 5090 (31.8 GB), 2026-12-09, through the gateway with the profiles as bundled (the `script_guard` line names one other source); every level in the table had 0 errors and met the latency bound of section 12 (first-token p99 1 s, 50 ms per output token). Accuracy is KMMLU, 500 questions at temperature 0; the benchmark's licence (CC-BY-ND-4.0) keeps its questions and the subset out of this repository. On this build `max_tokens` 1,000,000 got engine HTTP 400, returned as `engine_rejected` (section 8). llama.cpp b13043 (`example-chat`, Qwen2.5-0.5B-Instruct Q4_K_M, CPU): the five probes of section 12 passed. A prompt of 6,030 tokens over the 4,096-token slot got engine HTTP 400 (`exceed_context_size_error`), returned as `engine_rejected`; `max_tokens` 1,000,000 was not refused (HTTP 200, `finish_reason` `stop`).
 
-**vLLM development build `0.1.dev26393+gf247de72b`** (replaced by the release below; kept here as the record of its runs), image `vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286`, checkpoint `TechPrototyper/Qwen4-35B-A3B-NVFP4-W4A16-vllm` at commit `4fde50260d4d362626f4f8a4527187393d6ee8d0`, profile `qwen4-rtx5090-chat` (32,768 context, 8 sequences, KV cache `nvfp4`, prefix cache, no speculative decoding), on one RTX 5090 that two small services share. The first runs used a copy of the bundled profile that differed only in `name` and had `gpu_memory_gb` 27.0; the bundled profile now has 26.0, for the reason given below.
+| | `qwen4-rtx5090-chat` | `qwen4-rtx5090-dedicated-chat` | `qwen4-rtx5090-dedicated-mtp-chat` |
+|---|---|---|---|
+| `gpu_memory_gb`, `parallel`, reasoning budget | 26.0, 16, 256 | 29.4, 32, 256 | 29.0, 8, 256; MTP, one draft token |
+| weights | 22.33 GiB | 22.33 GiB | 24.78 GiB |
+| KV cache tokens | 150,042 | 386,317 | 151,851 |
+| start (`up` until healthy) | 112 s | 111 s | 137 s |
+| tokens per second / first-token p99 at concurrency 1 | 201 / 0.057 s | 202 / 0.055 s | 273 / 0.058 s |
+| the same at concurrency 8 | 990 / 0.317 s | 1,003 / 0.105 s | 1,184 / 0.756 s |
+| the same at concurrency 16 | 1,452 / 0.119 s | 1,443 / 0.333 s | |
+| the same at concurrency 32 | | 2,248 / 0.182 s | |
+| lowest free GPU memory under load | 4,778 MiB (the card's other services were not running; with them running, about 3.4 GB, an earlier run of this profile with `parallel` 8 left 1,377 MiB) | 1,274 MiB | 1,788 MiB |
+| KMMLU accuracy (at concurrency) | 0.720 (16) | 0.744 and, repeated, 0.726 (32) | 0.722 (8) |
 
-- Launch: healthy in 90 s; release identified. Weights 22.33 GiB on the GPU. With a budget of 27.0 of 31.8 GB the KV cache got 3.09 GiB, 221,615 tokens; the engine reported a maximum concurrency of 6.76 for 32,768-token requests, below `--max-num-seqs 8`. The process grew from 27,250 to 28,288 MiB under load, above the budget figure. Host memory 56 GiB at start, 37.8 GiB steady.
-- The engine's log states that the checkpoint's `generation_config.json` sets its sampling defaults: temperature 1.0, top_k 20, top_p 0.95.
-- Probes: as listed in section 12. `token_mask_all` masked 47 ids, none repeated; `token_mask_answer` masked 41 ids, none in the answer, 4 inside reasoning (allowed there).
-- Speed, 512 output tokens, straight at the engine, `script_guard` off / on: default reasoning, one request at a time: 5.20 / 5.30 ms per output token, 187 / 184 tokens per second, 48 / 49 ms to the first token; eight at a time: 8.16 / 8.23 ms per output token, 890 / 881 tokens per second. Through the gateway, one at a time: 5.33 ms per output token, 182 tokens per second.
-- Reasoning: with reasoning on, answers ran into the 512-token limit: 7 of 12 at concurrency 1 and 36 of 48 at concurrency 8 (speculative decoding at 26.0 GB) stopped at the limit; this is why the bundled profile adds `reasoning_policy` with effort `none` and policy `default`, which a caller can override.
-- `script_guard`, `reasoning_effort` `none`, eight at a time: guard off, 35 of 48 answers held Han, Hiragana or Katakana characters (1,856 characters); guard on, 0 of 48. With default reasoning and 2,048 output tokens, eight at a time, 48 requests: guard off, 28 of 48 answers held such characters (473 characters) and 9 were empty; guard on, 0 of 48 and 8 empty; 7.99 / 8.13 ms per output token, 917 / 918 tokens per second. Every guard-on run had 0.
-- With `speculative_decoding` (method `mtp`, one draft token): `plan` added `--speculative-config {"method": "mtp", "num_speculative_tokens": 1}`; healthy in about 116 s; weights 22.88 GiB; KV cache 1.92 GiB, 116,686 tokens, maximum concurrency 3.56 for 32,768-token requests (6.76 without). Mean acceptance length 1.62 to 1.66, per-position acceptance 0.62 to 0.66. `token_mask_all` masked 42 ids, none repeated; `token_mask_answer` 46, none in the answer, 5 inside reasoning. 512 output tokens, guard off / on: default reasoning, one at a time: 4.12 / 4.10 ms per output token, 231 / 229 tokens per second; eight at a time: 6.22 / 6.34 ms, 1,111 / 1,139 tokens per second; `reasoning_effort` `none`, eight at a time: 6.24 / 6.18 ms, 1,143 / 1,126 tokens per second, answers with such characters 35 of 48 (1,380 characters) off, 0 of 48 on. That is about 25 percent more tokens per second than without it.
-- Fault with speculative decoding and the 27.0 of 31.8 GB budget: on the first batch of eight concurrent evaluation prompts the engine died with a CUDA out-of-memory error in `qsa_select_paged_prefill` (`vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py:738`), 512 MiB requested with 297 MiB free. The GPU budget covers weights and KV cache, not the transient work space, and the two other services hold about 3.4 GB of the card. The engine's budget does not include this prefill work space.
-- Budget and load, `reasoning_effort` `none`, guard on, 512 output tokens:
-  - with speculative decoding at 26.0 GB it survived, but the KV cache held 57,543 tokens (maximum concurrency 1.76), requests queued at concurrency 8 (median time to first token 1.5 s and 820 tokens per second with default reasoning; 1.0 s and 776 tokens per second in the run with the offload flags below), and the card's lowest free memory was 771 MiB;
-  - without it at 27.0 GB it survived with only 305 MiB free at the lowest point;
-  - without it at 26.0 GB: KV cache 151,767 tokens (4.63), no queueing (median time to first token 0.065 s, 95th percentile about 0.41 s at concurrency 8), 8.20 ms per output token and 864 to 871 tokens per second at concurrency 8, 5.17 ms and 182 at concurrency 1, lowest free memory 1,293 MiB, peak process memory 27,296 MiB.
-  The process exceeded its budget by roughly 0.6 to 1.2 GB, because the prefill work space (512 MiB requests in `qsa_select_paged_prefill`) is outside the start-up memory check.
-- Budget rule these runs support: on a shared card, leave at least about 1 GB free at the lowest point under load (a margin chosen from three single runs: 305, 771 and 1,293 MiB free at the lowest point); set `gpu_memory_gb` below what the card has left by more than the prefill work space. The bundled profile therefore has `gpu_memory_gb` 26.0 and no `speculative_decoding`.
-- `speculative_decoding` (MTP, one draft token) stays a technique: it ran and is measured above, on this development build. It is usable on a card the engine does not share, or for loads that fit its smaller KV cache. On the release this service runs it did not start at this budget (below).
-- Tried and not adopted:
-  - `--cpu-offload-gb 1 --cpu-offload-params embed_tokens`: accepted (`Offloader set to UVAOffloader`), but GPU weights, KV cache and peak memory did not change, and host memory rose to the container limit in one run.
-  - `--max-num-batched-tokens 1024` with speculative decoding: KV cache 68,732 tokens, still queueing, lowest free memory 697 MiB.
-  - `--moe-backend marlin`: the same figures as the default.
-  - `--moe-backend flashinfer_cutlass`: refused at start ("NvFp4 MoE backend 'FLASHINFER_CUTLASS' does not support the deployment configuration since kernel does not support quantization scheme …").
-  None of these has a primitive or technique in this service.
-- Korean benchmark KMMLU (a fixed 500-question subset, concurrency 8, one-letter answers), straight at the engine, on the configuration chosen then: guard off 0.574 and 0.560, guard on 0.580 and 0.576; the spread between repeats (up to 0.014) is as large as the difference between settings. Paired results for both builds are below. The benchmark's licence (CC-BY-ND-4.0) keeps its questions and the subset out of this repository.
+Limits and rules:
 
-- Through the gateway: a request with 1025 `logit_bias` entries got HTTP 400 `logit_bias: limit exceeded: 1025 entries, at most 1024` and the engine logged no request; 1024 entries got HTTP 200 and the engine's request count rose by exactly one.
-- Faults: one request with 1025 `logit_bias` entries stopped the engine (D4); every later request failed with HTTP 500 and the container exited. A gateway helper only on an internal network had no published port.
+- GPU budget on a shared card: leave about 1 GB free at the lowest point under load. The process exceeds `gpu_memory_gb` by 0.6 to 1.2 GB, because the prefill work space (512 MiB requests in `qsa_select_paged_prefill`) is outside the engine's start-up memory check; on the earlier development build MTP at 27.0 GB died with a CUDA out-of-memory error there.
+- MTP loads 24.78 GiB of weights (22.33 without it) and does not start at 26.0 GB: `ValueError: No available memory for the cache blocks`.
+- `parallel` is the engine's cap on running requests. With the gateway's backlog fixed, each bundled profile met the latency bound up to its own `parallel` (table); the MTP profile runs at most 8 requests, and more queue.
+- KV cache per short request (512 output tokens), derived from the engine's "Running" and "GPU KV cache usage" lines: about 7.8 k tokens without MTP (32 running at 64.4 % of 386,317) and 11.3 k with it (12 running at 96.6 % of 139,863). Divide a profile's KV cache tokens by these to see how many requests run at once.
+- Prefix caching is on and reuses whole blocks of 2,112 tokens (D14); keep stable content at the front of a prompt.
+- Reasoning without a budget leaves answers unfinished: 102 of 500 within 2,048 tokens (D13).
+- Evaluation noise: two identical temperature-0 runs gave 0.554 and 0.574 (84 of 500 letters changed); a repeat at budget 256 gave 0.722 and 0.732 (McNemar p 0.59). Batch-invariant mode, which would remove this, is refused for this model (D15). Treat single-run differences below about 0.03 as noise.
+- `script_guard` (`allow` Hangul, Latin, Greek; dedicated profile, concurrency 8, 512 tokens): the product's check counted 0 letters outside the list in 100 answers with the guard on and 1,243 letters in 70 of 100 answers with it off. A text analysis outside the repository (the product keeps no answer text) found, in 96 answers, 0 such letters and 0 replacement characters with the guard on and 467 letters in 55 answers (451 Han) with it off. The product's check counted 1 letter in 1 answer during the concurrency-32 sweep, consistent with the byte-by-byte path of section 4.3; the text was not kept. Accuracy on / off 0.744 / 0.718 (McNemar p 0.079), within noise.
 
-**vLLM `0.35.0rc1.dev499+gf07ca0633`**, the release this service runs, image `vllm/vllm-openai@sha256:7678c1f0bd1f042e0b9e8069dfa91005dc75c649e4352f540698aa0e4fc05f1d`, the same checkpoint and machine, profile `qwen4-rtx5090-chat` as bundled (26.0 of 31.8 GB, no speculative decoding, `reasoning_policy` effort `none`).
+Faults seen:
 
-- Before the choice, straight at the engine, guard on: launched; KV cache 152,629 tokens (4.66); lowest free memory 1,373 MiB; 4.73 ms per output token and 198 tokens per second at concurrency 1, 7.65 ms and 941 at concurrency 8; KMMLU 0.568 guard off, 0.566 guard on. With the offload flags it logged `Direct reload does not support weight offloading`.
-- Verification of the package as it stood before the second audit's changes (two vLLM release modules; this build's declarations then carried documentation evidence; 23 plugin tests), on both builds, through the product's own commands, with copies of the bundled profile that differed only in `name`:
-  - plugin tests in each image: 23 ran, all passed, none skipped;
-  - `plan` exit 0 with `--gpu-memory-utilization 0.818`; `up` healthy in 121 s here (91 s on the development build); weights 22.33 GiB; KV cache 152,629 tokens (4.66) here, 151,767 (4.63) there;
-  - all eight probes passed on both, `constraint_script_grammar` included (forbidden characters 0); here `token_mask_all` and `token_mask_answer` passed as well (on the development build 45 ids masked, and 43 with 8 inside reasoning);
-  - `serve` with the other build's release declared refused on each ("… not serving");
-  - through the gateway, on both: the control request (guard off) reports `script_count`; a `json_schema` request is answered and valid; `temperature` 0.2 marks `sampling_preset` overridden; without `reasoning_effort` the reasoning is empty and `reasoning_policy` is applied, with `high` it is marked overridden and reasoning is present; content as two text parts is answered; a stream's last chunk before `[DONE]` carries the report; an unknown field, `n: 2`, switching off `sampling_preset` and 1025 `logit_bias` entries get HTTP 400 with the engine's request count unchanged; `max_tokens` 1,000,000 gets HTTP 400 `engine_rejected` with the engine's message.
-- Load through the gateway, 512 output tokens, profile defaults (guard on, reasoning `none`), this build / the development build: concurrency 1, 4.74 / 5.17 ms per output token, 198 / 182 tokens per second; concurrency 8, 7.30 / 8.32 ms, 974 / 848 tokens per second, median time to first token 0.067 / 0.069 s, 95th percentile 0.425 / 0.404 s; lowest free memory on the card 1,375 / 1,293 MiB; peak process memory 27,214 / 27,296 MiB. Guard off at concurrency 8: 32 / 37 of 48 answers held Han, Hiragana or Katakana characters (961 / 1,951 characters); guard on, 0 in every run. This build was adopted: on the same machine, profile and memory budget it was about 9 to 15 percent faster through the gateway (4.74 against 5.17 ms per output token at concurrency 1, 974 against 848 tokens per second at concurrency 8), passed the same probes, and kept the guard's result.
-- The tree as committed (one vLLM release module, the declarations above, 22 plugin tests) ran on this build with a copy of the bundled profile that differed only in `name`:
-  - plugin tests in the image: 22 ran, all passed, none skipped;
-  - `plan` exit 0 with `--gpu-memory-utilization 0.818` and no notes; `up` healthy in 121 s; weights 22.33 GiB; KV cache 152,629 tokens (4.66);
-  - all eight probes passed: `token_mask_all` masked 41 ids, none repeated; `token_mask_answer` masked 34, none in the answer (14 inside reasoning, allowed); `constraint_script_grammar` forbidden characters 0;
-  - the gateway reports evidence `probe` for both `script_guard` mechanisms and for `reasoning_policy`, `doc` for `sampling_preset`, `kv_cache_precision` and `prefix_cache`; an unknown field, `n: 2` and switching off `sampling_preset` got HTTP 400; `max_tokens` 1,000,000 got HTTP 400 `engine_rejected` with the engine's message; 1025 `logit_bias` entries got HTTP 400 `logit_bias: limit exceeded: 1025 entries, at most 1024` while the engine's chat request count stayed at 21;
-  - load through the gateway, 512 output tokens, profile defaults: concurrency 1, 4.74 ms per output token and 198 tokens per second; concurrency 8, 7.29 ms and 966 tokens per second, time to first token 0.068 s median and 0.441 s at the 95th percentile; guard off at concurrency 8, 34 of 48 answers held Han, Hiragana or Katakana characters (544 characters), guard on 0 of 48; peak process memory 27,212 MiB, lowest free memory 1,377 MiB;
-  - not run on this tree: the wrong-release `serve` refusal and KMMLU.
-- `up` was changed after that run (section 6: it ends when the engine container stops and keeps the engine's log), and the changed tree ran on this build again: `plan` exit 0; `up` healthy in 121 s with the release confirmed; all eight probes passed (`token_mask_all` masked 43 ids, none repeated; `token_mask_answer` 35, none in the answer); `down` removed the container.
-- `speculative_decoding` (method `mtp`, one draft token) on this build, same profile and budget (26.0 of 31.8 GB): `plan` exit 0 with `--speculative-config {"method": "mtp", "num_speculative_tokens": 1}`; the engine resolved the architecture `Qwen4ExpMTP` and loaded 24.78 GiB of weights (22.33 without it; 22.88 with it on the development build), logged `Available KV cache memory: -0.44 GiB`, and stopped at start with `ValueError: No available memory for the cache blocks`. `up` ended 1.5 s after the container exited, with exit status 1, no container left, and the engine's log in the store's `logs` folder. Speculative decoding has therefore not served a request on this build: on this shared card it needs more than the budget the rule above allows.
-- KMMLU through the gateway (one run each), defaults / guard off: 0.554 / 0.564 on this build, 0.542 / 0.592 on the development build.
-- KMMLU paired on the same 500 questions, as the number of questions answered correctly in only one of two runs. Two runs of the same setting, on the development build: 29 against 22 (guard off twice) and 28 against 26 (guard on twice), with about 80 letter choices changing between repeats. Guard off against guard on: 28/31 and 24/32 on the development build straight at the engine; 30/29 on this build straight at the engine; 28/23 on this build through the gateway; on the development build 22/26 without speculative decoding at the 27.0 budget, 36/20 with speculative decoding at 26.0, and 44/19 through the gateway. On this build the guard's flips are no different from repeating a run. Two pairs are lopsided against the guard, 36/20 and 44/19, neither on this build; neither was repeated, and every changed answer in them was still a single valid letter. The guard's cost on this benchmark is therefore not established either way. The evaluation script once read a letter out of a code block, so each count may be off by about one.
-- Language drift in free text (48 answers per run, concurrency 8, through the gateway, single runs), guard off against guard on: Latin-letter words of three or more letters 265 against 195 on this build, 332 against 869 on the development build (Hangul characters 16,228 against 15,083 there). Where the unguarded answer had Chinese characters, the guarded one sometimes has an English word or gloss instead; on this build that did not raise the amount of English overall. Observed in these runs, not a general property. In the gateway checks of the tree as committed, three of the six guarded answers with content held Latin-letter words inside Korean sentences, and one of them also 3 Bengali characters.
+- 1025 `logit_bias` entries sent straight to the earlier development build `0.1.dev26393+gf247de72b` stopped the engine for every caller (D4); the gateway refuses them before the engine.
+- The gateway's listen backlog of 5 reset one connection at concurrency 32 (`Connection reset by peer`), and that run missed the latency bound (first-token p99 1.3 s); the backlog is now 128 (`api/server.py`).
+- An engine that died during start left `up --check-in-network` waiting for its helper's timeout; `up` now ends when the engine container stops, and keeps its log (section 6).
+- The first `allow` tail rule left 125 Hangul syllables and 29 of the 94 compatibility jamo unspellable on the Qwen4 vocabulary; found there before any release and replaced by the rule of section 4.3.
 
-**llama.cpp b13043**, image `ghcr.io/ggml-org/llama.cpp:server-b13043@sha256:fd349ea1bebb5b2eb1e31987260d955261d6c9f2d72bf7768d7922e76f0dcb1a` (the digest Docker recorded for that tag when it was pulled), checkpoint `Qwen/Qwen2.5-0.5B-Instruct-GGUF` file `qwen2.5-0.5b-instruct-q4_k_m.gguf` at commit `9217f5db79a29953eb74d5343926648285ec7e67`, profile `example-chat`, CPU with 8 threads, in a development container.
+Tried and not adopted:
 
-- The five probes of section 12 passed. Through the gateway, a request for three Chinese sentences at temperature 0: `script_guard` off, 82 Han characters in 104; on (`token_mask`, 28,314 masked ids), 0, with a degenerate answer. A `json_schema` response parsed; a streamed answer ended with the report.
-- A later run of the same image and profile (`up`, `serve`, then each request sent straight to the engine and through the gateway; context 4096 per slot): a prompt of 6030 tokens got engine HTTP 400 `{"error":{"code":400,"message":"request (6030 tokens) exceeds the available context size (4096 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":6030,"n_ctx":4096}}`, which the gateway returned as HTTP 400 `engine_rejected` with that message. `max_tokens` 1,000,000 was not refused: the engine answered HTTP 200 with `finish_reason` `stop`, and so did the gateway.
+- MTP with 2 draft tokens: no faster than 1; acceptance at the second position about 0.2 (D17).
+- n-gram drafting for general chat: 22 % slower at concurrency 8 (773 against 995 tokens per second; dedicated profile) and the KV cache 200,083 against 386,317 tokens; it pays only on copy-heavy output (section 10).
+- `--max-num-batched-tokens` 2048 and 512: the largest stall of running streams when a 16,112-token prompt arrived rose from 79 ms to 150 and 130 ms (D16).
+- KV cache precision: the engine's default held 186,181 tokens against 386,317 with `nvfp4` (dedicated profile), fp8 297,171 against 394,078 (`parallel` 8), at the same speed and with accuracy within noise (0.734 and 0.736 against 0.722; fp8 0.566 against 0.554).
+- `--cpu-offload-gb 1 --cpu-offload-params embed_tokens`: GPU weights, KV cache and peak memory unchanged; host memory rose to the container limit (development build).
+- `--moe-backend marlin`: the same figures as the default; `flashinfer_cutlass`: refused at start for this quantization scheme.
+- The development build `0.1.dev26393+gf247de72b`: replaced, because this build was about 9 to 15 % faster through the gateway on the same profile (4.74 against 5.17 ms per output token at concurrency 1; 974 against 848 tokens per second at 8).
