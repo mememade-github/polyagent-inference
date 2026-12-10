@@ -15,6 +15,7 @@ from typing import Callable, Mapping
 from ...launch.store import MARKERS_FILE
 from ..probe import (SCHEMA_FORMAT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json,
                      guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
+from ..tool_probes import ToolProbes
 from .adapter import SERVED_MODEL_NAME, release_of
 from .plugin import PHASE_KEYS
 
@@ -181,11 +182,19 @@ def reasoning_budget(target: ProbeTarget) -> ProbeResult:
     return ProbeResult("reasoning_budget", passed, observation)
 
 
+# tool_calls, tool_choice_required, tool_choice_function, parallel_tool_calls_false, tools_with_response_format:
+# see `tool_probes.py`.
+TOOLS = ToolProbes(SERVED_MODEL_NAME)
+
 PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
     name: guarded(name, check) for name, check in (
         ("identify", identify), ("capacity", capacity),
         ("constraint_json_schema", constraint_json_schema), ("constraint_script_grammar", constraint_script_grammar),
         ("constraint_phase", constraint_phase),
         ("token_mask_all", token_mask_all), ("token_mask_answer", token_mask_answer),
-        ("reasoning_field", reasoning_field), ("reasoning_budget", reasoning_budget))
+        ("reasoning_field", reasoning_field), ("reasoning_budget", reasoning_budget),
+        ("tool_calls", TOOLS.tool_calls), ("tool_choice_required", TOOLS.tool_choice_required),
+        ("tool_choice_function", TOOLS.tool_choice_function),
+        ("parallel_tool_calls_false", TOOLS.parallel_tool_calls_false),
+        ("tools_with_response_format", TOOLS.tools_with_response_format))
 }

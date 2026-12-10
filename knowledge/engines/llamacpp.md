@@ -1,10 +1,10 @@
 # llama.cpp
 
-The llama.cpp adapter serves release b13043, the newest build tag with a server image on 2026-12-09, and has run only on CPU with Qwen2.5-0.5B-Instruct. It carries a token mask and constraints as request fields; reasoning, KV cache precision and speculative decoding are documented but not declared.
+The llama.cpp adapter serves release b13043, the newest build tag with a server image on 2026-12-09, and has run only on CPU with Qwen2.5-0.5B-Instruct. It carries a token mask, constraints and tool calls (`auto` only) as request fields; reasoning, KV cache precision and speculative decoding are documented but not declared.
 
 ## Premises
 
-- Image `ghcr.io/ggml-org/llama.cpp:server-b13043@sha256:fd349ea1…` (L7); facts L1 to L11 and the observations under them in ARCHITECTURE.md section 13; declarations in section 5.
+- Image `ghcr.io/ggml-org/llama.cpp:server-b13043@sha256:fd349ea1…` (L7); facts L1 to L15 and the observations under them in ARCHITECTURE.md section 13; declarations in section 5.
 - Profile `example-chat`: Qwen2.5-0.5B-Instruct Q4_K_M (GGUF), CPU, 8 CPUs, 16 GB, context 4,096 with `parallel` 2 (each slot 4,096 tokens), `script_guard` `forbid` Han, Hiragana, Katakana.
 
 ## Options
@@ -14,6 +14,8 @@ The llama.cpp adapter serves release b13043, the newest build tag with a server 
 | `TokenMask` as `logit_bias` with `false` | adopted | L2; probe `token_mask` |
 | Grammar `Constraint` in GBNF | adopted | L3; probe `constraint_script_grammar` (forbidden characters 0) |
 | JSON schema through `response_format` | adopted | L1; probe `constraint_json_schema` |
+| Tool calls through the chat template (`--jinja`, on by default; L12), `qwen2` family, `tool_choice` `auto` | adopted | probe `tool_calls`; gateway checks below |
+| `tool_choice` `required`, a named function, `parallel_tool_calls: false` | tried, not adopted | not enforced or ignored by the engine (L13); refused by the adapter |
 | In-engine logits processor | not tried | the server documents no hook for one (L4) |
 | Reasoning budget by `--reasoning-budget` | not tried | a launch flag (L5), a process slot in the design, not implemented (ARCHITECTURE.md section 4.4); needs a model with reasoning markers on llama.cpp and the probe `reasoning_budget` |
 | `reasoning_effort` and other reasoning fields (L5) | not tried | not declared; the served model has no reasoning markers |
@@ -24,8 +26,11 @@ The regex constraint: [../api/chat-completions.md](../api/chat-completions.md). 
 ## Results
 
 - Probes on `server-b13043` (product `probe`, the llama.cpp runs of [../operations/measurement.md](../operations/measurement.md)): `identify`, `capacity`, `token_mask`, `constraint_json_schema` and `constraint_script_grammar` passed (ARCHITECTURE.md section 12).
+- Tool calling (round 8 llama.cpp run on the development host): probes `tool_calls` (a parsed `get_weather` call) and `tools_with_response_format` (the engine refused the pair, L14) passed. Through the gateway: `auto`, streamed and not, gave parsed calls; a two-city prompt two calls; `none` (the tools not sent) a text answer, and with a history of calls and results an answer identical to the one without tools at temperature 0; `required`, a named function, `parallel_tool_calls: false` and `tools` with `response_format` were refused before the engine; with the mask on, an argument asked in Han came back as `" Beijing Roast Duck"` (check count 0) and with it switched off as `北京烤鸭` (count 4); `max_tokens` 8 left the cut call as text in `content` with `finish_reason` `length` (L15).
+- Round 8b, the final tree: through the gateway a tool call, then the same conversation with that reply sent back as it came plus the tool result, gave the final answer, streamed and not; a plain two-turn chat sent back the same way also answered.
+- The probes `tool_choice_required`, `tool_choice_function` and `parallel_tool_calls_false`, run against this engine as a check of the refusals, failed: no call at the length limit for the first two, two calls for the third.
 - How the engine answers a refused request: [../api/chat-completions.md](../api/chat-completions.md).
 
 ## Sources
 
-- ARCHITECTURE.md sections 4.4, 5, 12, 13 (L1 to L11).
+- ARCHITECTURE.md sections 4.4, 5, 12, 13 (L1 to L15).

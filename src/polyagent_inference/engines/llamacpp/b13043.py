@@ -6,8 +6,8 @@ tag `b13043`. The facts are listed in ARCHITECTURE.md section 13.
 """
 from __future__ import annotations
 
-from ...core.engine import Capability, Evidence
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, Weights
+from ...core.engine import Capability, Evidence, Incompatible
+from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
 from ...core.technique import Guarantee
 
 README = "tools/server/README.md"
@@ -18,6 +18,11 @@ SAMPLING = {
     "presence_penalty": "presence_penalty", "frequency_penalty": "frequency_penalty",
     "repetition_penalty": "repeat_penalty", "seed": "seed", "stop": "stop", "max_tokens": "max_tokens",
 }
+
+# Tool calls need no launch setting: the chat template is applied by default (L12). `required`, a named function and
+# `parallel_tool_calls: false` are not honoured (L13), so only `auto` (and `none`, which the gateway does not send) is
+# declared.
+TOOL_LIMITS = {"tool_choice": ("auto", "none"), "parallel_tool_calls": (True,)}
 
 CAPABILITIES = (
     Capability(Weights, "--model", {"formats": ("gguf",)}, Evidence.probe("identify")),
@@ -31,4 +36,12 @@ CAPABILITIES = (
     Capability(Constraint, "grammar", {"kinds": ("grammar",), "dialects": ("gbnf",), "phases": ("all",)},
                Evidence.probe("constraint_script_grammar"), Guarantee.HARD),
     Capability(Sampling, "request fields", {"fields": tuple(SAMPLING)}, Evidence.doc(README)),
+    Capability(ToolCalls, "chat template", TOOL_LIMITS, Evidence.probe("tool_calls"),
+               families=frozenset({"qwen2"})),
+)
+# The server refuses tools with `response_format` or `grammar` (L14).
+INCOMPATIBLE = (
+    Incompatible(frozenset({ToolCalls, Constraint}),
+                 "tools cannot be served with a constraint such as response_format: the engine refuses the pair",
+                 Evidence.probe("tools_with_response_format")),
 )

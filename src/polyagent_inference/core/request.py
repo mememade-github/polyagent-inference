@@ -19,23 +19,36 @@ class CallerField:
     need: Guarantee | None = None
 
 
-@dataclass
-class Resolution:
-    """What one request sends to the engine and what the response reports."""
-
-    lowerings: list[Lowering] = field(default_factory=list)
-    gateway: list[Primitive] = field(default_factory=list)
-    applied: list[dict] = field(default_factory=list)
-    caller: list[dict] = field(default_factory=list)
-    sampling: dict = field(default_factory=dict)
-
-
 @dataclass(frozen=True)
 class Part:
     """A primitive with the lowering that carries it."""
 
     primitive: Primitive
     lowering: Lowering
+
+    def caller_entry(self, name: str) -> dict:
+        """The report of a caller field: the mechanism it went through, or that nothing of it was sent."""
+        entry = {"field": name, "primitive": type(self.primitive).__name__}
+        if not self.primitive.acts():
+            return {**entry, "sent": False}
+        return {**entry, "via": self.lowering.capability.via}
+
+
+@dataclass
+class Resolution:
+    """What one request sends to the engine and what the response reports."""
+
+    parts: list[Part] = field(default_factory=list)              # engine-bound primitives with their lowerings
+    gateway: list[Primitive] = field(default_factory=list)
+    applied: list[dict] = field(default_factory=list)
+    caller: list[dict] = field(default_factory=list)
+    sampling: dict = field(default_factory=dict)
+
+    def lowerings(self) -> list[Lowering]:
+        return [part.lowering for part in self.parts]
+
+    def primitives(self) -> list[Primitive]:
+        return [part.primitive for part in self.parts]
 
 
 class RequestState:
@@ -50,19 +63,18 @@ class RequestState:
         return frozenset(self._taken)
 
     def add_caller(self, name: str, part: Part) -> None:
-        self.resolution.lowerings.append(part.lowering)
-        self.resolution.caller.append(
-            {"field": name, "primitive": type(part.primitive).__name__, "via": part.lowering.capability.via})
-        self._own(part.primitive, "caller")
+        self.resolution.caller.append(part.caller_entry(name))
+        self._own(part, "caller")
 
     def add_technique(self, entry: dict, parts: list[Part], gateway) -> None:
-        self.resolution.lowerings.extend(part.lowering for part in parts)
         self.resolution.gateway.extend(gateway)
         self.resolution.applied.append(entry)
         for part in parts:
-            self._own(part.primitive, entry["technique"])
+            self._own(part, entry["technique"])
 
-    def _own(self, primitive: Primitive, owner: str) -> None:
+    def _own(self, part: Part, owner: str) -> None:
+        self.resolution.parts.append(part)
+        primitive = part.primitive
         self._taken.update(primitive.claims())
         if isinstance(primitive, Sampling):
             self._origin.update({name: (value, owner) for name, value in primitive.values})
@@ -106,6 +118,7 @@ class RequestResolver:
         self._check_switches(switched_off)
         for name in self.plan.menu:
             self._apply[self.plan.uses[name].policy](state, name, switched_off)
+        self._check_combinations(state)
         state.report_sampling()
         return state.resolution
 
@@ -154,6 +167,12 @@ class RequestResolver:
         if clash:
             return f"{candidate.realization.name}: slot conflict on {', '.join(clash)}"
         return None
+
+    def _check_combinations(self, state: RequestState) -> None:
+        """A combination the engine declares it cannot carry is refused, never sent (section 4.4)."""
+        problems = self.engine.check(state.resolution.primitives())
+        if problems:
+            raise RequestRejected("unrealizable", problems)
 
     # 3. A default technique fills only the slots the caller left empty.
 

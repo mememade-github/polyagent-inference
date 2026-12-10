@@ -26,10 +26,11 @@
 
 - MTP profile (round 6, `a8524a1`, product commands): per-position acceptance 0.756; KMMLU against the dedicated profile without MTP (both in the memory page's table): McNemar p 0.135, within noise. Speed and memory in [../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md).
 - MTP weights and the profile's KV cache: [../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md).
+- MTP with tool calls (round 8, product commands, `qwen4-rtx5090-dedicated-mtp-chat` launched with the `qwen4` tool-call parser): all fourteen probes passed, the five tool probes included; through the gateway `auto`, `required` and a streamed call each gave a parsed call. The engine logged that it set 2,048 scheduled tokens per step from the speculative decoding settings (D25).
 - n-gram through the product (round 5, earlier guard rule; dedicated profile with `ngram` added): KV cache 200,083 tokens, against the dedicated profile's in the memory page. Copy-heavy, 2,048 tokens, 24 requests: 385 / 1,654 tokens per second at concurrency 1 / 8 against 202 / 1,088 without (1.9 and 1.5 times); per-position acceptance 0.28 to 0.24. Ordinary chat at 8: 773 against 995 tokens per second; acceptance about 0.01. All nine probes passed with it.
 - n-gram without reasoning (round 4, scripts outside the repository): D18.
 
 ## Sources
 
-- ARCHITECTURE.md sections 5, 6, 10, 13 (D9, D17, D18, V7).
-- Rounds 4 to 6 of [../operations/measurement.md](../operations/measurement.md).
+- ARCHITECTURE.md sections 5, 6, 10, 13 (D9, D17, D18, D25, V7).
+- Rounds 4 to 6 and 8 of [../operations/measurement.md](../operations/measurement.md).

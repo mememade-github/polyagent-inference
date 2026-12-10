@@ -4,13 +4,14 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Callable, Mapping, Sequence
 
-from ...core.engine import (Capability, ChatRequest, Engine, LaunchPatch, LaunchSpec, Lowering, Mount, Wanted,
-                            merged_mounts, merged_settings)
+from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering, Mount,
+                            Wanted, merged_mounts, merged_settings)
 from ...core.plan import reasons_model
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, Weights
+from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
 from ...http import get_object
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
-                      fields_problem, formats_problem, request_lowering, standard_answer)
+                      fields_problem, formats_problem, request_lowering, standard_answer, tool_calls_lowering,
+                      tool_calls_problem)
 from . import b13043
 
 DECLARATIONS = {"b13043": b13043}
@@ -45,7 +46,7 @@ class BiasTable:
 
 
 LIMIT_CHECKS: Mapping[type, Callable] = {Weights: formats_problem, Constraint: constraint_problem,
-                                        Sampling: fields_problem}
+                                        Sampling: fields_problem, ToolCalls: tool_calls_problem}
 
 
 # Lowerings, one per primitive type.
@@ -81,6 +82,7 @@ CONSTRAINT_FIELDS = {**JSON_FORMAT_FIELDS, "grammar": lambda grammar: {"grammar"
 LOWERINGS = {
     Weights: _lower_weights, Capacity: _lower_capacity, TokenMask: _lower_token_mask,
     TokenBias: _lower_token_bias, Constraint: _lower_constraint, Sampling: _lower_sampling,
+    ToolCalls: tool_calls_lowering,
 }
 
 
@@ -94,6 +96,9 @@ class LlamaCpp(Engine):
 
     def capabilities(self) -> Sequence[Capability]:
         return self._declarations.CAPABILITIES
+
+    def incompatible(self) -> Sequence[Incompatible]:
+        return self._declarations.INCOMPATIBLE
 
     def declared(self, primitive_type: type, model) -> list[Capability]:
         if primitive_type is Constraint and reasons_model(model):

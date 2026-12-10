@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Mapping
 
-from ..core.engine import Capability, ChatRequest, Lowering
-from ..core.primitives import Constraint, Weights
+from ..core.engine import Capability, ChatRequest, LaunchPatch, Lowering
+from ..core.primitives import Constraint, ToolCalls, Weights
 
 RESPONSE_KEYS = ("id", "object", "created", "choices", "usage")
 IDENTIFY_TIMEOUT_SECONDS = 30
@@ -31,6 +31,26 @@ def fields_problem(limits: Mapping[str, object], primitive) -> str | None:
     if not unknown:
         return None
     return f"field(s) {unknown} not carried"
+
+
+def tool_calls_problem(limits: Mapping[str, object], primitive: ToolCalls) -> str | None:
+    """Limit keys: "tool_choice", the tool choice kinds the engine honours; "parallel_tool_calls", the values it
+    honours. Nothing is checked when the tool choice is `none`, because then nothing is sent."""
+    if not primitive.acts():
+        return None
+    kind = primitive.choice_kind()
+    if kind not in limits["tool_choice"]:
+        return f"tool_choice {kind} is not honoured (honoured: {', '.join(limits['tool_choice'])})"
+    if primitive.parallel is not None and primitive.parallel not in limits["parallel_tool_calls"]:
+        return f"parallel_tool_calls {str(primitive.parallel).lower()} is not honoured"
+    return None
+
+
+def tool_calls_lowering(capability: Capability, primitive: ToolCalls) -> Lowering:
+    """The caller's tool fields as they came, on every engine; none of them when the tool choice is `none`."""
+    given = {"tools": list(primitive.tools), "tool_choice": primitive.choice, "parallel_tool_calls": primitive.parallel}
+    fields = {name: value for name, value in given.items() if value is not None} if primitive.acts() else {}
+    return Lowering(capability, LaunchPatch(capability.settings), fields)
 
 
 def request_lowering(capability: Capability, fields: Mapping[str, object]) -> Lowering:

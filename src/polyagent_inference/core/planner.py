@@ -299,8 +299,7 @@ def _field_capabilities(run: Run, name: str, spec: FieldSpec):
     if usable:
         return usable
     problems = [problem for _, problem in verdicts]
-    nothing = f"no mechanism declared for {spec.primitive.__name__} in {run.engine.name} {run.engine.release}"
-    return Unsupported(name, (problems[-1] if problems else nothing,))
+    return Unsupported(name, (problems[-1] if problems else run.engine.undeclared(spec.primitive, run.model),))
 
 
 def _field_problem(run: Run, capability: Capability, spec: FieldSpec) -> str | None:

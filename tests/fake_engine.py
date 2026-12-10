@@ -4,8 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from polyagent_inference.core.engine import (Capability, ChatRequest, Engine, Evidence, LaunchPatch, LaunchSpec,
-                                             Lowering, Wanted)
+from polyagent_inference.core.engine import (Capability, ChatRequest, Engine, Evidence, Incompatible, LaunchPatch,
+                                             LaunchSpec, Lowering, Wanted)
 from polyagent_inference.core.plan import Catalogue
 from polyagent_inference.core.primitives import (Capacity, Constraint, Phase, Primitive, Sampling, Scope, TokenBias,
                                                  TokenMask, Weights)
@@ -40,12 +40,16 @@ class FakeEngine(Engine):
     name = "fake"
     releases = ("1",)
 
-    def __init__(self, capabilities: Sequence[Capability] = ()):
+    def __init__(self, capabilities: Sequence[Capability] = (), incompatible: Sequence[Incompatible] = ()):
         super().__init__("1")
         self._capabilities = (*BASE_CAPABILITIES, *capabilities)
+        self._incompatible = tuple(incompatible)
 
     def capabilities(self) -> Sequence[Capability]:
         return self._capabilities
+
+    def incompatible(self) -> Sequence[Incompatible]:
+        return self._incompatible
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
         kinds = capability.limits.get("kinds", (kind_of(wanted.primitive),))

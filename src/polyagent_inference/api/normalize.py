@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..core.engine import ChatRequest
-from ..core.plan import FieldSpec, RequestRejected
-from ..core.primitives import Constraint, Phase, Reasoning, Sampling, TokenBias
+from ..core.plan import FieldSpec
+from ..core.primitives import Constraint, Phase, Reasoning, Sampling, TokenBias, ToolCalls
 from ..core.request import CallerField
 from ..core.technique import Guarantee
+from .rejection import json_names, reject
+from .tools import TOOL_FIELD_NAMES, history_calls, tool_calls
 
 SAMPLING_FIELD_NAMES = ("temperature", "top_p", "presence_penalty", "frequency_penalty", "seed", "stop",
                         "max_tokens", "max_completion_tokens")
@@ -18,12 +20,20 @@ FIELDS: dict[str, FieldSpec] = {
     "logit_bias": FieldSpec(TokenBias),
     "response_format": FieldSpec(Constraint, Guarantee.HARD, Phase.ANSWER),
     "reasoning_effort": FieldSpec(Reasoning),
+    **{name: FieldSpec(ToolCalls) for name in TOOL_FIELD_NAMES},
 }
 GATEWAY_FIELDS = {"model", "messages", "stream", "stream_options", "n", "polyagent"}
 IGNORED_FIELDS = {"user", "metadata", "store"}     # accepted, not forwarded; they do not change the output
-UNIMPLEMENTED_FIELDS = {"tools", "tool_choice", "parallel_tool_calls"}
-ROLES = {"system", "user", "assistant"}
 MESSAGE_KEYS = {"role", "content", "name"}
+ASSISTANT_KEYS = MESSAGE_KEYS | {"tool_calls"}
+TOOL_MESSAGE_KEYS = {"role", "content", "tool_call_id"}
+NULL = (type(None),)
+# Keys of the engines' own replies that a client echoes back when it appends a reply to the history, with the values
+# those replies held (the round-8 captures): vLLM `refusal`, `audio` and `function_call` (null) and the reasoning as
+# `reasoning_content` through the gateway or `reasoning` from the engine itself; SGLang `reasoning_content`.
+# They are accepted with these values and not sent on: reasoning text of an earlier turn is dropped.
+REPLY_ONLY_KEYS = {"refusal": NULL, "audio": NULL, "function_call": NULL,
+                   "reasoning_content": (str, type(None)), "reasoning": (str, type(None))}
 TEXT_PART_SEPARATOR = "\n"
 NUMBER_RANGES = {"temperature": (0, 2), "top_p": (0, 1), "presence_penalty": (-2, 2), "frequency_penalty": (-2, 2)}
 BIAS_RANGE = (-100, 100)
@@ -37,10 +47,6 @@ class Normalized:
     switched_off: list[str]
 
 
-def reject(param: str, reason: str) -> RequestRejected:
-    return RequestRejected("unsupported_field", [f"{param}: {reason}"], param)
-
-
 def normalize(body: object) -> Normalized:
     if not isinstance(body, dict):
         raise reject("body", "must be a JSON object")
@@ -48,14 +54,11 @@ def normalize(body: object) -> Normalized:
     request = ChatRequest(model=_model(body), messages=_messages(body), stream=_stream(body),
                           stream_options=_stream_options(body))
     _check_single_choice(body)
-    caller = [*_sampling(body), *_token_bias(body), *_response_format(body), *_reasoning(body)]
+    caller = [*_sampling(body), *_token_bias(body), *_response_format(body), *_reasoning(body), *_tools(body)]
     return Normalized(request, caller, _switched_off(body))
 
 
 def _check_field_names(body: dict) -> None:
-    unimplemented = sorted(UNIMPLEMENTED_FIELDS & set(body))
-    if unimplemented:
-        raise reject(unimplemented[0], "not implemented in this version")
     unknown = sorted(set(body) - set(FIELDS) - GATEWAY_FIELDS - IGNORED_FIELDS)
     if unknown:
         raise reject(unknown[0], "unknown field")
@@ -76,11 +79,54 @@ def _messages(body: dict) -> tuple:
 
 
 def _message(index: int, message: object) -> dict:
-    """A message with a role of system, user or assistant and its content as one string."""
+    """A message with a role of system, user, assistant or tool and its content as one string."""
     where = f"messages[{index}]"
-    if not isinstance(message, dict) or set(message) - MESSAGE_KEYS or message.get("role") not in ROLES:
-        raise reject(where, "must have a role of system, user or assistant, a content, and no other keys but name")
+    role = message.get("role") if isinstance(message, dict) else None
+    read = MESSAGE_READERS.get(role) if isinstance(role, str) else None
+    if read is None:
+        raise reject(where, "must have a role of system, user, assistant or tool")
+    return read(where, message)
+
+
+def _text_message(where: str, message: dict) -> dict:
+    _require_message_keys(where, message, MESSAGE_KEYS)
     return {**message, "content": _content(where, message.get("content"))}
+
+
+def _assistant_message(where: str, message: dict) -> dict:
+    """An assistant turn, without the keys only a reply carries; when it called tools its content may be null."""
+    message = _without_reply_keys(where, message)
+    if "tool_calls" not in message:
+        return _text_message(where, message)
+    _require_message_keys(where, message, ASSISTANT_KEYS)
+    content = message.get("content")
+    text = None if content is None else _content(where, content)
+    return {**message, "content": text, "tool_calls": history_calls(where, message["tool_calls"])}
+
+
+def _without_reply_keys(where: str, message: dict) -> dict:
+    wrong = [key for key, kinds in REPLY_ONLY_KEYS.items() if key in message and not isinstance(message[key], kinds)]
+    if wrong:
+        raise reject(f"{where}.{wrong[0]}", f"must be {json_names(REPLY_ONLY_KEYS[wrong[0]])}")
+    return {key: value for key, value in message.items() if key not in REPLY_ONLY_KEYS}
+
+
+def _tool_message(where: str, message: dict) -> dict:
+    """A tool result: the id of the call it answers and its content."""
+    _require_message_keys(where, message, TOOL_MESSAGE_KEYS)
+    call_id = message.get("tool_call_id")
+    if not isinstance(call_id, str) or not call_id:
+        raise reject(f"{where}.tool_call_id", "must be a non-empty string")
+    return {**message, "content": _content(where, message.get("content"))}
+
+
+def _require_message_keys(where: str, message: dict, keys: set[str]) -> None:
+    if set(message) - keys:
+        raise reject(where, f"may have only the keys {sorted(keys)} for its role")
+
+
+MESSAGE_READERS = {"system": _text_message, "user": _text_message, "assistant": _assistant_message,
+                   "tool": _tool_message}
 
 
 def _content(where: str, content: object) -> str:
@@ -250,6 +296,12 @@ def _reasoning(body: dict) -> list[CallerField]:
     if not isinstance(effort, str) or not effort:
         raise reject("reasoning_effort", "must be a string")
     return [CallerField("reasoning_effort", Reasoning((("effort", effort),)))]
+
+
+def _tools(body: dict) -> list[CallerField]:
+    """The three tool fields become one primitive, reported under `tools`."""
+    primitive = tool_calls(body)
+    return [CallerField("tools", primitive)] if primitive else []
 
 
 def _switched_off(body: dict) -> list[str]:

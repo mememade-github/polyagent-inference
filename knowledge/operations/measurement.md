@@ -11,7 +11,7 @@ Speed is measured with `measure`, a closed-loop streaming load over a concurrenc
 
 ## Runs cited by the wiki
 
-All on 2026-12-09. The result files are session scratch outside the repository; none is tracked.
+On 2026-12-09 unless the row gives another date. The result files are session scratch outside the repository; none is tracked.
 
 | Run | Tree | How |
 |---|---|---|
@@ -22,6 +22,11 @@ All on 2026-12-09. The result files are session scratch outside the repository; 
 | Round 7b | the tree before the last declaration changes in `engines/sglang/v1_0_0.py` | the product's `plan`, `up`, `probe`, `serve`, `measure`, and a client script for gateway checks |
 | Round 7c | `0d65a7b` (identical under `src/`) | `plan`, `up`, `probe` and the gateway checks; no `measure` |
 | llama.cpp runs | uncommitted trees before `c244e12`, development host, CPU | the product's `probe` and gateway requests |
+| Round 8 | the tool-calling tree after `2f30aff` before the audit fixes, in three successive server copies, each checked against the working tree by file checksums. The dedicated profile ran on the first copy, which differed from the last in four files: `api/chat.py` (a comment), `engines/llamacpp/b13043.py` (a comment), the vLLM release module and `engines/sglang/v1_0_0.py` (each the tool-call evidence, `doc` instead of `probe`, and comments). The MTP, shared and SGLang profiles ran on the second copy, which differed from the last in `engines/sglang/v1_0_0.py` only. `plan` of every profile was repeated on the last copy | the product's `plan`, `up`, `probe`, `serve`, `measure`, and a client script for gateway checks (tool requests, the 24-prompt arms); a grammar with tools sent to the engine directly, because the product never sends that pair |
+| Round 8, llama.cpp | the same trees, development host, CPU (`example-chat`); the gateway requests and `probe` repeated on the last copy | the product's `up`, `probe`, `serve` and gateway requests; a grammar with tools sent to the engine directly |
+| Tool-flag A/B, 2026-12-10 | `qwen4-rtx5090-chat` without tool calling: the round-7c tree (`0d65a7b`, identical under `src/`); with it: the last round-8 copy | the product's `plan`, `up`, `serve` and `measure`, one launch per tree, three `measure` runs each |
+| Round 8b, 2026-12-10 | the tool-calling tree after the audit fixes (the working tree; the server copy matched it in every source file by checksum) | the product's `plan`, `up`, `probe`, `serve` and a client script for gateway checks (echo loops, `strict`, `tool_choice: "none"`, and on the dedicated profile the round-8 checks again); one request sent to SGLang directly (a named function with `response_format`); no `measure` |
+| Round 8b, llama.cpp | the same tree, development host, CPU | the product's `up`, `serve` and gateway requests (echo loops) |
 
 ## Options
 
@@ -41,10 +46,12 @@ Batch-invariant mode, which would remove repeat noise: [../engines/vllm.md](../e
 - Repeat noise: two identical temperature-0 runs gave 0.554 and 0.574, with 84 of 500 letters changed (round 4); a repeat at budget 256 gave 0.722 and 0.732, McNemar p 0.59 (round 5); the dedicated profile gave 0.744 and 0.726, p 0.243 (round 6). ARCHITECTURE.md section 12 treats single-run differences below about 0.03 as noise.
 - `measure` p99 is nearest rank: over 100 to 128 requests it is the second-largest value, so one slow first token does not move it; two do.
 - Operating points of the bundled profiles: [memory-and-concurrency.md](memory-and-concurrency.md).
+- The first `measure` after a launch: in the tool-flag A/B ([memory-and-concurrency.md](memory-and-concurrency.md)), on `qwen4-rtx5090-chat` at concurrency 16 with 128 requests, the first run after each launch had a first-token p95 and p99 near 0.33 s and the two runs after it near 0.12 s, on both trees; median and throughput did not move. One launch per tree, so the spread between launches is not shown, and the cause of the slow first run is not isolated.
 
 ## Open questions
 
 - The gateway's own cost per token against the engine called directly: the harness supports it (`measure --url` at the engine), no figure is recorded.
+- Whether recorded top-level first-token p99 figures were a level's first run after a launch (for example the MTP profile's at concurrency 8 and the round-5 miss at concurrency 16 in [memory-and-concurrency.md](memory-and-concurrency.md)): a sweep with a warm-up run before each level decides it.
 
 ## Sources
 

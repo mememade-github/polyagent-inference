@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from typing import Callable, Mapping, Sequence
 
-from ...core.engine import (Capability, ChatRequest, Engine, LaunchPatch, LaunchSpec, Lowering, Mount, Wanted,
-                            merged_mounts, merged_settings)
+from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering, Mount,
+                            Wanted, merged_mounts, merged_settings)
 from ...core.plan import RequestRejected, reasons_model
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, Weights
+from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
 from ...http import get_object
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
-                      fields_problem, formats_problem, request_lowering, standard_answer)
+                      fields_problem, formats_problem, request_lowering, standard_answer, tool_calls_lowering,
+                      tool_calls_problem)
 from . import v1_0_0
 
 DECLARATIONS = {v1_0_0.RELEASE: v1_0_0}
@@ -44,7 +45,7 @@ def _constraint_problem(limits, primitive: Constraint) -> str | None:
 
 LIMIT_CHECKS: Mapping[type, Callable] = {
     Weights: formats_problem, TokenMask: _mask_problem, TokenBias: _bias_problem,
-    Constraint: _constraint_problem, Sampling: fields_problem,
+    Constraint: _constraint_problem, Sampling: fields_problem, ToolCalls: tool_calls_problem,
 }
 
 
@@ -79,6 +80,7 @@ def _lower_sampling(capability: Capability, primitive: Sampling) -> Lowering:
 LOWERINGS: Mapping[type, Callable] = {
     Weights: _lower_weights, Capacity: _lower_capacity, TokenMask: _lower_token_mask,
     TokenBias: _lower_token_bias, Constraint: _lower_constraint, Sampling: _lower_sampling,
+    ToolCalls: tool_calls_lowering,
 }
 
 
@@ -129,6 +131,9 @@ class SGLang(Engine):
 
     def capabilities(self) -> Sequence[Capability]:
         return DECLARATIONS[self.release].CAPABILITIES
+
+    def incompatible(self) -> Sequence[Incompatible]:
+        return DECLARATIONS[self.release].INCOMPATIBLE
 
     def declared(self, primitive_type: type, model) -> list[Capability]:
         if primitive_type is Constraint and reasons_model(model):

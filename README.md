@@ -13,8 +13,9 @@ networks only, and an engine's port must be reachable only by the gateway.
 What works: a profile (JSON) names a model, a checkpoint, an engine release and
 techniques; `plan` resolves it or says why not; `up` launches the engine
 container and checks its release; `probe` checks the engine's declared
-behaviour; `serve` runs the gateway, which applies the techniques per request
-and reports what it applied; `measure` and `evaluate` measure speed and
+behaviour; `serve` runs the gateway, which applies the techniques per request,
+passes tool calls through where the engine release declares them for the
+model, and reports what it applied; `measure` and `evaluate` measure speed and
 multiple-choice accuracy against the gateway or an engine. Bundled profiles:
 `example-chat` (llama.cpp on CPU), `example-sglang-chat` (SGLang on one GPU)
 and three for Qwen4-35B-A3B with vLLM on one RTX 5090: a card shared with

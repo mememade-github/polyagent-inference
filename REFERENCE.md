@@ -131,7 +131,12 @@ running requests; the operating point is the highest concurrency at which a
 sequences) and gives the most throughput under load.
 `qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 8 sequences) is the fastest
 for one request at a time; above 8 requests queue. All three cap reasoning at
-256 tokens ([knowledge/techniques/reasoning-policy.md](knowledge/techniques/reasoning-policy.md)), and mask letters other than Hangul, Latin and Greek in the answer.
+256 tokens ([knowledge/techniques/reasoning-policy.md](knowledge/techniques/reasoning-policy.md)), and mask letters other than Hangul, Latin and Greek in the answer. All three launch vLLM with its `qwen4` tool-call parser
+(`--enable-auto-tool-choice --tool-call-parser qwen4`), so `tools` are accepted;
+`GET /polyagent/plan` lists, under `caller_fields.tools`, the tool choices
+each profile's engine honours. The mask also binds a tool call's arguments: a
+caller whose arguments must hold Chinese or Japanese switches the guard off for
+that request with `"polyagent": {"techniques": {"script_guard": false}}`.
 
 **Probes never send input over a declared limit.** An engine may stop for every
 caller on such input (observed on vLLM `0.1.dev26393+gf247de72b` with

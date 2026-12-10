@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from ..core.engine import Capability, Engine, Mount, Unsupported
+from ..core.engine import Capability, Engine, Incompatible, Mount, Unsupported
 from ..core.plan import Candidate, Plan
 
 # Limit keys that describe the adapter's internals, not what a caller may send.
@@ -27,6 +27,7 @@ def describe(plan: Plan, engine: Engine, mount_source: Callable[[Mount], str] = 
         "process": [_process(plan, candidate) for candidate in plan.process],
         "techniques": {name: _technique(plan, name) for name in plan.menu},
         "caller_fields": {name: _field(accepted) for name, accepted in plan.caller_fields.items()},
+        "incompatible": [_combination(combination) for combination in engine.incompatible()],
         "dropped": list(plan.drops),
         "notes": list(plan.notes),
     }
@@ -67,6 +68,11 @@ def _field(accepted) -> object:
     if isinstance(accepted, Unsupported):
         return {"unsupported": list(accepted.reasons)}
     return [_capability(capability) for capability in accepted]
+
+
+def _combination(combination: Incompatible) -> dict:
+    """A combination of primitives the release refuses per request (ARCHITECTURE.md section 4.4)."""
+    return {"primitives": combination.label(), "reason": combination.reason, "evidence": combination.evidence.kind}
 
 
 def _capability(capability: Capability) -> dict:

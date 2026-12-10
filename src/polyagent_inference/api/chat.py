@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import urllib.error
 from dataclasses import dataclass
-from typing import Iterator
+from typing import Iterator, Mapping
 
 from ..core.engine import Engine
 from ..core.plan import Plan, RequestRejected
@@ -19,7 +19,7 @@ COMPLETIONS_PATH = "/v1/chat/completions"
 REJECTED_STATUS = 400
 ENGINE_FAILURE_STATUS = 502
 # vLLM 0.35.0rc1.dev499+gf07ca0633, llama.cpp b13043 and SGLang v1.0.0 answered a request they refused with this
-# status (ARCHITECTURE.md sections 13 and 14).
+# status (ARCHITECTURE.md section 8; knowledge/api/chat-completions.md).
 ENGINE_REFUSAL_STATUS = 400
 
 
@@ -76,6 +76,14 @@ class Prepared:
         return {"X-Polyagent-Applied": "; ".join(marks)}
 
 
+def checked_text(part: Mapping[str, object]) -> str:
+    """What the output checks read in a message or a delta: the content and the arguments of every tool call, which
+    the engine generates under the same token mask."""
+    calls = part.get("tool_calls") or ()
+    arguments = [(call.get("function") or {}).get("arguments") or "" for call in calls]
+    return "".join([part.get("content") or "", *arguments])
+
+
 def json_check(content: str) -> dict:
     try:
         json.loads(content)
@@ -107,8 +115,8 @@ class ChatService:
     def _answer(self, prepared: Prepared, raw: dict) -> Reply:
         payload = self.engine.read_response(raw)
         payload["model"] = self.name()
-        content = payload["choices"][0].get("message", {}).get("content") or ""
-        payload["polyagent"] = self._report(prepared, content)
+        message = payload["choices"][0].get("message") or {}
+        payload["polyagent"] = self._report(prepared, message.get("content") or "", checked_text(message))
         return Reply(OK_STATUS, prepared.header(), payload)
 
     def stream(self, body: object) -> Reply:
@@ -131,13 +139,14 @@ class ChatService:
     def _prepare(self, body: object) -> Prepared:
         normalized = normalize(body)
         resolution = self._resolver.resolve(normalized.caller, normalized.switched_off)
-        engine_body = self.engine.build_request(normalized.request, resolution.lowerings)
+        engine_body = self.engine.build_request(normalized.request, resolution.lowerings())
         wants_json = any(caller_field.name == "response_format" for caller_field in normalized.caller)
         return Prepared(resolution, engine_body, wants_json)
 
-    def _report(self, prepared: Prepared, content: str) -> dict:
+    def _report(self, prepared: Prepared, content: str, checked: str) -> dict:
+        """`content` is the answer's text; `checked` is what the output checks read (`checked_text`)."""
         resolution = prepared.resolution
-        checks = [OUTPUT_CHECKS[check.op](dict(check.params), content) for check in resolution.gateway]
+        checks = [OUTPUT_CHECKS[check.op](dict(check.params), checked) for check in resolution.gateway]
         if prepared.wants_json:
             checks.append(json_check(content))
         return {
@@ -157,13 +166,17 @@ class ChatService:
     def _relay(self, response, prepared: Prepared) -> Iterator[bytes]:
         """Each engine chunk in the standard shape, then a final chunk with the report."""
         contents: list[str] = []
+        checked: list[str] = []
         last: dict = {}
         for chunk in stream_chunks(response):
             last = self._standard_chunk(chunk)
-            contents += [(choice.get("delta") or {}).get("content") or "" for choice in last.get("choices", ())]
+            deltas = [choice.get("delta") or {} for choice in last.get("choices", ())]
+            contents += [delta.get("content") or "" for delta in deltas]
+            checked += [checked_text(delta) for delta in deltas]
             yield _event(last)
+        report = self._report(prepared, "".join(contents), "".join(checked))
         final = {"id": last.get("id"), "object": "chat.completion.chunk", "created": last.get("created"),
-                 "model": self.name(), "choices": [], "polyagent": self._report(prepared, "".join(contents))}
+                 "model": self.name(), "choices": [], "polyagent": report}
         yield _event(final)
 
     def _standard_chunk(self, chunk: dict) -> dict:

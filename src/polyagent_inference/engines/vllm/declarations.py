@@ -11,7 +11,7 @@ from typing import Callable, Mapping
 
 from ...core.engine import Capability, Evidence
 from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Reasoning, ReasoningBudget, Sampling,
-                                Speculation, TokenBias, TokenMask, Weights)
+                                Speculation, TokenBias, TokenMask, ToolCalls, Weights)
 from ...core.technique import Guarantee
 from .families import Family
 from .plugin import plugin_settings
@@ -35,6 +35,8 @@ class ReleaseData:
     sampling_fields: tuple[str, ...]
     request_limits: Mapping[str, int]           # engine request field -> most entries the engine takes
     grammar_dialects: tuple[str, ...] = ()      # dialects `structured_outputs.grammar` is known to accept
+    tool_limits: Mapping[str, object] = field(default_factory=dict)   # tool choices and parallel-call values honoured
+    tool_flags: Mapping[str, str] = field(default_factory=dict)       # "auto_tool_choice", "tool_call_parser" flags
     probes: Mapping[str, str] = field(default_factory=dict)    # declaration key -> probe that passed on the release
 
     def evidence(self, key: str, path: str) -> Evidence:
@@ -55,6 +57,21 @@ def _constraints(via: str, kinds: tuple[str, ...], data: ReleaseData) -> tuple[C
                               data.source("config/structured_outputs.py"), Guarantee.HARD, families,
                               WHOLE_OUTPUT, VARIANTS["in_reasoning"])
     return (by_default, in_reasoning)
+
+
+def _tool_calls(data: ReleaseData) -> tuple[Capability, ...]:
+    """One declaration per family with a tool-call parser, since each launches with its own parser name. The release's
+    tool flags and limits are read only then."""
+    return tuple(_tool_call_declaration(data, name, family.tool_call_parser)
+                 for name, family in data.families.items() if family.tool_call_parser)
+
+
+def _tool_call_declaration(data: ReleaseData, family: str, parser: str) -> Capability:
+    parser_flag = data.tool_flags["tool_call_parser"]
+    settings = {data.tool_flags["auto_tool_choice"]: True, parser_flag: parser}
+    return Capability(ToolCalls, via=parser_flag, limits=data.tool_limits,
+                      evidence=data.evidence("tool_calls", "tool_parsers/__init__.py"),
+                      families=frozenset({family}), settings=settings, variant=family)
 
 
 def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
@@ -84,4 +101,5 @@ def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
                    data.evidence("reasoning", "entrypoints/openai/chat_completion/protocol.py"), None, reasoning),
         Capability(ReasoningBudget, "thinking_token_budget", {},
                    data.evidence("reasoning_budget", "sampling_params.py"), None, reasoning),
+        *_tool_calls(data),
     )

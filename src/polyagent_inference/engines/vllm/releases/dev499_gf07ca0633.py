@@ -11,7 +11,8 @@ that two small services share). Read from:
 """
 from __future__ import annotations
 
-from ....core.engine import Evidence
+from ....core.engine import Evidence, Incompatible
+from ....core.primitives import Constraint, ToolCalls
 from ..declarations import ReleaseData, capabilities
 from ..families import qwen4
 
@@ -54,6 +55,18 @@ KV_CACHE_DTYPES = ("auto", "float16", "bfloat16", "fp8", "fp8_e4m3", "fp8_e5m2",
 # else 5). Both methods started and served on this build.
 SPECULATIVE_METHODS = ("mtp", "ngram")
 
+# The `qwen4` tool-call parser and its launch flags (D19); `parallel_tool_calls: false` honoured, by a mechanism not
+# isolated (D24).
+TOOL_FLAGS = {"auto_tool_choice": "--enable-auto-tool-choice", "tool_call_parser": "--tool-call-parser"}
+TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True, False)}
+# Tools with a constraint: the engine refuses neither and silently keeps one (D20).
+INCOMPATIBLE = (
+    Incompatible(frozenset({ToolCalls, Constraint}),
+                 ("tools cannot be served with a constraint such as response_format: the engine silently keeps one, "
+                  "the constraint under tool_choice auto and the call under required"),
+                 Evidence.probe("tools_with_response_format")),
+)
+
 # Most entries a request field may carry (`v1/worker/gpu/sample/logit_bias.py`). The worker checks the count,
 # not the frontend. On 0.1.dev26393+gf247de72b, whose `logit_bias.py` is the same file, one request with 1025
 # entries stopped the engine.
@@ -61,8 +74,8 @@ REQUEST_LIMITS = {"logit_bias": 1024}
 # Declarations a probe confirmed on this build.
 PROBES = {"weights": "identify", "capacity": "capacity", "token_mask": "token_mask_answer",
           "response_format": "constraint_phase", "structured_outputs": "constraint_script_grammar",
-          "reasoning": "reasoning_field", "reasoning_budget": "reasoning_budget"}
+          "reasoning": "reasoning_field", "reasoning_budget": "reasoning_budget", "tool_calls": "tool_calls"}
 
 CAPABILITIES = capabilities(ReleaseData(
     FAMILIES, source, KV_CACHE_DTYPES, SPECULATIVE_METHODS, REASONING_EFFORTS, tuple(SAMPLING), REQUEST_LIMITS,
-    grammar_dialects=("gbnf",), probes=PROBES))
+    grammar_dialects=("gbnf",), tool_limits=TOOL_LIMITS, tool_flags=TOOL_FLAGS, probes=PROBES))

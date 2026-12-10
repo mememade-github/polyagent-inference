@@ -8,8 +8,8 @@ field below but `stop`, which rests on S9.
 """
 from __future__ import annotations
 
-from ...core.engine import Capability, Evidence
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, Weights
+from ...core.engine import Capability, Evidence, Incompatible
+from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
 from ...core.technique import Guarantee
 
 RELEASE = "1.0.0"
@@ -36,6 +36,10 @@ BIAS_LIMITS = {"max_entries": MAX_BIAS_ENTRIES}
 # below the 8.0 budget (8,192 MiB).
 MEMORY_OUTSIDE_FRACTION_GB = 1.7
 
+# The `qwen` tool-call parser (S10); `parallel_tool_calls: false` is ignored with it (S11).
+TOOL_PARSER = {"--tool-call-parser": "qwen"}
+TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,)}
+
 CAPABILITIES = (
     # Launched and probed with a Qwen2 checkpoint only.
     Capability(Weights, "--model-path", {"formats": ("safetensors",)}, Evidence.probe("identify"),
@@ -49,4 +53,13 @@ CAPABILITIES = (
     Capability(Constraint, "response_format", {"kinds": ("json_schema",), "phases": ("all",)},
                Evidence.probe("constraint_json_schema"), Guarantee.HARD),
     Capability(Sampling, "request fields", {"fields": tuple(SAMPLING)}, Evidence.doc(PROTOCOL)),
+    Capability(ToolCalls, "--tool-call-parser", TOOL_LIMITS, Evidence.probe("tool_calls"),
+               families=frozenset({"qwen2"}), settings=TOOL_PARSER),
+)
+# Tools with a constraint (S12).
+INCOMPATIBLE = (
+    Incompatible(frozenset({ToolCalls, Constraint}),
+                 ("tools cannot be served with a constraint such as response_format: the engine answers tool_choice "
+                  "auto with the constraint and no call, and refuses required or a named function"),
+                 Evidence.probe("tools_with_response_format")),
 )

@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
-from typing import ClassVar
+from typing import ClassVar, Mapping
 
 
 class Scope(Enum):
@@ -55,6 +55,10 @@ class Primitive:
     def without(self, taken: frozenset[str]) -> "Primitive | None":
         """What is left of this primitive when the slots in `taken` belong to someone else."""
         return None if self.slots() & taken else self
+
+    def acts(self) -> bool:
+        """Whether the engine is asked for anything on this primitive's account."""
+        return True
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,36 @@ class Speculation(Primitive):
 
     def slots(self) -> frozenset[str]:
         return frozenset({"speculation"})
+
+
+TOOL_CHOICE_DEFAULT = "auto"        # what the engines do when a request with tools names no tool choice
+TOOL_CHOICE_NONE = "none"
+TOOL_CHOICE_FUNCTION = "function"   # the kind of a tool choice that names one function
+
+
+@dataclass(frozen=True)
+class ToolCalls(Primitive):
+    """Tool definitions, the tool choice and the parallel-call switch, as the caller wrote them (None: not given).
+
+    With the tool choice `none` the gateway sends none of them: the model is not offered the tools at all."""
+
+    scope = Scope.REQUEST
+    tools: tuple[Mapping[str, object], ...]
+    choice: object = None                   # "auto" | "none" | "required" | {"type": "function", "function": {...}}
+    parallel: bool | None = None
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"tools"})
+
+    def choice_kind(self) -> str:
+        if self.choice is None:
+            return TOOL_CHOICE_DEFAULT
+        if isinstance(self.choice, Mapping):
+            return TOOL_CHOICE_FUNCTION
+        return str(self.choice)
+
+    def acts(self) -> bool:
+        return self.choice_kind() != TOOL_CHOICE_NONE
 
 
 @dataclass(frozen=True)

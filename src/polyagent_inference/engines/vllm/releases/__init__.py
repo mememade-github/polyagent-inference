@@ -1,6 +1,6 @@
 """One module per vLLM release. Each defines RELEASE and the declarations the adapter reads:
-REPORTED_VERSION, FAMILIES, FLAGS, FIXED_KV_CACHE, LAUNCH_ENVIRONMENT, SAMPLING, REASONING, REQUEST_LIMITS
-and CAPABILITIES.
+REPORTED_VERSION, FAMILIES, FLAGS, FIXED_KV_CACHE, LAUNCH_ENVIRONMENT, SAMPLING, REASONING, REQUEST_LIMITS,
+CAPABILITIES and INCOMPATIBLE.
 Adding a release is adding a module here."""
 from __future__ import annotations
 

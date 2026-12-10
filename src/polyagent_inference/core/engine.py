@@ -48,6 +48,18 @@ class Capability:
 
 
 @dataclass(frozen=True)
+class Incompatible:
+    """Primitives that an engine release cannot carry together in one request, although each works alone."""
+
+    primitives: frozenset[type]
+    reason: str
+    evidence: Evidence
+
+    def label(self) -> str:
+        return " with ".join(sorted(kind.__name__ for kind in self.primitives))
+
+
+@dataclass(frozen=True)
 class Mount:
     """A read-only mount. `source` is an absolute host path or a logical name the launcher binds."""
 
@@ -176,6 +188,16 @@ class Engine(ABC):
         """One streamed chunk in the gateway's shape. By default the engine's chunk already has it."""
         return dict(raw)
 
+    def incompatible(self) -> Sequence[Incompatible]:
+        """The combinations this release declares it cannot carry. None unless the adapter declares one."""
+        return ()
+
+    def check(self, primitives: Sequence[Primitive]) -> list[str]:
+        """Every declared incompatible combination present among the primitives that act on the engine."""
+        acting = {type(primitive) for primitive in primitives if primitive.acts()}
+        return [f"{combination.label()}: {combination.reason}" for combination in self.incompatible()
+                if combination.primitives <= acting]
+
     def declared(self, primitive_type: type, model) -> list[Capability]:
         return [capability for capability in self.capabilities()
                 if capability.primitive is primitive_type
@@ -195,13 +217,13 @@ class Engine(ABC):
         if usable:
             return self.lower(usable[0], wanted)
         reasons = [f"{capability.label()}: {problem}" for capability, problem in verdicts]
-        return Unsupported(type(primitive).__name__, tuple(reasons or [self._nothing(wanted)]))
+        return Unsupported(type(primitive).__name__, tuple(reasons or [self.undeclared(type(primitive), model)]))
 
-    def _nothing(self, wanted: Wanted) -> str:
-        kind = type(wanted.primitive)
-        if any(capability.primitive is kind for capability in self.capabilities()):
-            return f"family {wanted.model.family} is not declared for {kind.__name__} in {self.name} {self.release}"
-        return f"no mechanism declared for {kind.__name__} in {self.name} {self.release}"
+    def undeclared(self, primitive_type: type, model) -> str:
+        """Why no declaration holds for this primitive and model: the family, or no mechanism at all."""
+        if any(capability.primitive is primitive_type for capability in self.capabilities()):
+            return f"family {model.family} is not declared for {primitive_type.__name__} in {self.name} {self.release}"
+        return f"no mechanism declared for {primitive_type.__name__} in {self.name} {self.release}"
 
     def _problem(self, capability: Capability, wanted: Wanted) -> str | None:
         """The first reason the mechanism cannot carry what is wanted, or None."""

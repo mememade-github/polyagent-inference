@@ -8,13 +8,13 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## API
 
-- [api/chat-completions.md](api/chat-completions.md): what the gateway accepts and refuses today (no tool calling yet), how engine refusals are returned.
+- [api/chat-completions.md](api/chat-completions.md): what the gateway accepts and refuses, the tool choices each bundled profile honours, how engine refusals are returned.
 
 ## Engines
 
 - [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, and the engine-wide launch options tried or not.
 - [engines/sglang.md](engines/sglang.md): v1.0.0 with Qwen2.5-0.5B on one GPU; mask through `logit_bias`, no grammar dialect, the mask's cost.
-- [engines/llamacpp.md](engines/llamacpp.md): b13043 on CPU; what is declared and what is only documented.
+- [engines/llamacpp.md](engines/llamacpp.md): b13043 on CPU; what is declared (tool calls with `auto` only) and what is only documented.
 
 ## Models
 
@@ -23,7 +23,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Techniques
 
-- [techniques/script-guard.md](techniques/script-guard.md): the allow-list token mask for Korean answers and its measured effect.
+- [techniques/script-guard.md](techniques/script-guard.md): the allow-list token mask for Korean answers, its measured effect, and what it does to tool-call arguments.
 - [techniques/reasoning-policy.md](techniques/reasoning-policy.md): reasoning budget 256 and the sweep that chose it.
 - [techniques/speculative-decoding.md](techniques/speculative-decoding.md): MTP with one draft token on a dedicated card; n-gram only for copy-heavy output.
 - [techniques/kv-cache-precision.md](techniques/kv-cache-precision.md): `nvfp4` against the default and `fp8`.
@@ -36,7 +36,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Knowledge kept elsewhere
 
-- Engine facts read per release, by ID (V vLLM v0.35.0, D the adopted vLLM build, S SGLang v1.0.0, L llama.cpp b13043): ARCHITECTURE.md section 13.
+- Engine facts read or observed per release, by ID (V vLLM v0.35.0, D the adopted vLLM build, S SGLang v1.0.0, L llama.cpp b13043): ARCHITECTURE.md section 13.
 - Capability declarations per engine release and their evidence: ARCHITECTURE.md section 5. Probe results: section 12.
 - The design (elements, contracts, planner, request path, security boundary): ARCHITECTURE.md sections 1 to 12.
 - What is and is not implemented: PROJECT.md. Commands: REFERENCE.md.

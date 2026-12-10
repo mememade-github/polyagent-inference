@@ -83,10 +83,6 @@ def test_boolean_choice_count_is_rejected():
     assert rejection({"n": True}).param == "n"
 
 
-def test_tools_are_rejected():
-    assert rejection({"tools": []}).code == "unsupported_field"
-
-
 def test_unknown_response_format_is_rejected():
     assert rejection({"response_format": {"type": "xml"}}).code == "unsupported_field"
 

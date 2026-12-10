@@ -7,14 +7,15 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, Mapping, Sequence
 
-from ...core.engine import (Capability, ChatRequest, Engine, LaunchPatch, LaunchSpec, Lowering, Mount, Wanted,
-                            merged_mounts, merged_settings, split_settings)
+from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering, Mount,
+                            Wanted, merged_mounts, merged_settings, split_settings)
 from ...core.plan import RequestRejected, reasons_model
 from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Phase, Reasoning, ReasoningBudget, Sampling,
-                                Speculation, TokenBias, TokenMask, Weights)
+                                Speculation, TokenBias, TokenMask, ToolCalls, Weights)
 from ...http import get_object
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
-                      fields_problem, formats_problem, request_lowering, standard_answer)
+                      fields_problem, formats_problem, request_lowering, standard_answer, tool_calls_lowering,
+                      tool_calls_problem)
 from .families import Family
 from .plugin import PHASE_KEYS, plugin_mounts
 from .releases import declared_releases
@@ -86,6 +87,7 @@ LIMIT_CHECKS: Mapping[type, Callable] = {
     TokenBias: _bias_problem, TokenMask: _mask_problem, Reasoning: _reasoning_problem,
     Constraint: lambda limits, primitive, target: constraint_problem(limits, primitive),
     Sampling: lambda limits, primitive, target: fields_problem(limits, primitive),
+    ToolCalls: lambda limits, primitive, target: tool_calls_problem(limits, primitive),
 }
 
 
@@ -153,6 +155,7 @@ LOWERINGS: Mapping[type, Callable] = {
     Speculation: _lower_speculation, TokenMask: _lower_token_mask, TokenBias: _lower_token_bias,
     Constraint: _lower_constraint, Sampling: _lower_sampling, Reasoning: _lower_reasoning,
     ReasoningBudget: _lower_reasoning_budget,
+    ToolCalls: lambda capability, primitive, target: tool_calls_lowering(capability, primitive),
 }
 
 
@@ -210,6 +213,9 @@ class VLLM(Engine):
         if Phase.ANSWER.value in phases and not reasons_model(model):
             return phases | {Phase.ALL.value}
         return phases
+
+    def incompatible(self) -> Sequence[Incompatible]:
+        return self._declarations.INCOMPATIBLE
 
     def _target(self, model) -> Target:
         return Target(self._declarations, model, self._declarations.FAMILIES.get(model.family))
