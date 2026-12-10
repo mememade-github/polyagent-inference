@@ -6,17 +6,21 @@
 
 - Commands and placeholders: REFERENCE.md, service commands. Launch path and helper: ARCHITECTURE.md section 6. Network rules: section 11.
 - Images pinned by digest in every served profile; `identify` reads the engine's own report (ARCHITECTURE.md section 4.4).
-- Commit `0d65a7b`, 2026-12-09.
+- Commit `0d65a7b`, 2026-12-09; the volume marker, the start cleanup and `--model-data-dir` on the launch-audit fixes based on `4e6b268` (2026-12-10).
+- When `fetch` must come before `plan`, `render` and `up`: ARCHITECTURE.md section 6.
 
 ## Options
 
 | Option | Status | Basis |
 |---|---|---|
 | `fetch` brings the checkpoint: a GGUF file, or every file of a safetensors repository at its pinned commit, each checked against the hub's listing, resumable, a token only from `HF_TOKEN` (ARCHITECTURE.md section 6) | adopted | round 9: Qwen4 from nothing on the server and Qwen2.5 on the development host; the first engine start needs no hand-placed folder ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md), [../models/qwen2.5-0.5b-instruct.md](../models/qwen2.5-0.5b-instruct.md)) |
+| A Docker volume counts as holding the checkpoint only through a marker written after a complete copy, naming repository, revision and (for a GGUF file) its sha256 (ARCHITECTURE.md section 6) | adopted | the earlier check (a GGUF file of the same size by string prefix, a folder by name) let a 3-byte file match a 30-byte one (audit) and took a cut-short copy or another revision for the pinned checkpoint; the runs below |
+| `--model-data-dir`: the operator's model data files read with the bundled ones (REFERENCE.md, service commands) | adopted | adding a model needed an edit of the package; the runs below |
 | Engine on an internal network, commands through a helper (`--check-in-network`, `--via-network`) | adopted | keeps the engine port away from anyone but the gateway; ran in every server round |
 | Engine published on loopback when the gateway runs on the host | adopted | ARCHITECTURE.md section 6 |
 | A Compose document (`render`) for sites with their own tooling | adopted | ARCHITECTURE.md section 6; not started from that form in a recorded run |
 | `up` ends as soon as the engine container stops, and saves its whole log | adopted | before, an engine that died during start left `up --check-in-network` waiting for its helper's timeout |
+| `up` creates the container, then starts it; a failed `docker start` is cleaned up like any failed start | adopted | before, a host port already allocated left the container in `Created` state with no log saved (reproduced on `4e6b268`) |
 | Gateway listen backlog of 128 | adopted | the default of 5 reset one connection at concurrency 32 (`Connection reset by peer`), and that level missed the latency bound (first-token p99 1.3 s; round 5); with 128 none was reset (`api/server.py`) |
 | A longer engine-ready timeout (`VLLM_ENGINE_READY_TIMEOUT_S`, 600 s by default, D7) | not tried | the Qwen4 starts stayed well inside it ([memory-and-concurrency.md](memory-and-concurrency.md)) |
 | The `polyagent-inference` console script from an installed build | not tried | REFERENCE.md: only runs from a checkout or a copy of `src/` and `plugins/` are recorded |
@@ -25,8 +29,12 @@
 
 - Start times (`up` until healthy): [memory-and-concurrency.md](memory-and-concurrency.md) for the Qwen4 profiles, [../engines/sglang.md](../engines/sglang.md) for `example-sglang-chat`.
 - A failed start or a release mismatch keeps the engine's log at `STORE/logs/<container>-<UTC time>.log` and names it in the error; MTP within 26.0 GB is a recorded case (D9).
+- Launch-audit fixes, local ([measurement.md](measurement.md)), llama.cpp b13043 on CPU with a copy of `example-chat` under another name, through a named volume: the first `up` copied the checkpoint and wrote the marker; a second `up` with the hub unreachable printed `checkpoint already in volume`, with no `present and verified` line (no hashing; 0.6 s of CPU), and the engine answered `/health` with `ok` (that pair of runs on a scratch Docker network, because host port 8080 was taken); a marker naming another revision, and a folder without a marker holding a 3-byte GGUF, were each copied again (a file left from the other revision was gone); with host port 8080 already allocated `up` exited 1 naming the cause, saved the (empty) log and removed the container. A model file of the operator's (`my-qwen`, the pinned Qwen2.5 GGUF) went through `plan`, `fetch`, `up` and `down` with `--model-data-dir`.
+- A model file whose repository is `Qwen/Qwen2.5-0.5B-Instruct-GGUF/` (trailing slash), `up` through a named volume holding another folder: before the repository check `up` ran `rm -rf /models/.checkpoint.json /models/`, emptied the volume and failed; with the check `fetch` and `up` exit 1 naming the model file and the repository, and the other folder stays (ARCHITECTURE.md sections 4.1 and 6).
+- A store whose checkpoint folder is a symbolic link, `up` through a named volume: before the fix the link itself was copied (dangling inside the container), the marker written, and the next `up` said `checkpoint already in volume`; after it the volume holds the real GGUF file in a folder of mode 755, readable by another user. A safetensors folder with `tokenizer.json` a link: `up` exit 1 naming the link, the volume untouched (ARCHITECTURE.md section 6).
+- An empty kept listing of Qwen4-35B-A3B with the hub unreachable: `fetch` reported the kept listing as not usable and failed naming the listing URL, instead of returning the checkpoint path.
 
 ## Sources
 
-- REFERENCE.md; ARCHITECTURE.md sections 4.4, 6, 11, 13 (D7, D9); `src/polyagent_inference/api/server.py`.
+- REFERENCE.md; ARCHITECTURE.md sections 4.4, 6, 11, 13 (D7, D9); `src/polyagent_inference/api/server.py`, `launch/docker.py`, `cli.py`.
 - Rounds 5 to 7c, round 9 and the earlier runs of [measurement.md](measurement.md).

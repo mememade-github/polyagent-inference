@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from polyagent_inference.launch import hub as hub_module
-from polyagent_inference.launch.hub import Digest, Hub
+from polyagent_inference.launch.hub import Digest, Hub, Listing
 from polyagent_inference.launch.store import Store
 from polyagent_inference.models.spec import ModelArtifact
 from tiny_tokenizer import CLOSE, OPEN, write_tokenizer_json
@@ -318,7 +318,96 @@ def test_a_kept_listing_that_does_not_parse_is_read_again(truncated_listing):
 def test_a_kept_listing_that_does_not_parse_is_reported(truncated_listing):
     lines = []
     truncated_listing.fetch(FOLDER, lines.append)
-    assert lines[0] == f"the kept listing {kept_listing(truncated_listing)} does not parse; reading it from the hub again"
+    assert lines[0].startswith(f"the kept listing {kept_listing(truncated_listing)} is not usable (")
+
+
+def keep_listing(store, content) -> None:
+    """A listing kept before any fetch, as the auditor placed one, with no checkpoint folder."""
+    kept_listing(store).parent.mkdir(parents=True)
+    kept_listing(store).write_text(json.dumps(content), encoding="utf-8")
+
+
+UNUSABLE_LISTINGS = {
+    "empty": [],
+    "only a directory": [{"type": "directory", "path": "docs"}],
+    "not a list": {"model.safetensors": 1},
+    "an entry without its digest": [{"type": "file", "path": "config.json", "size": len(CONFIG)}],
+    "an entry without its size": [{**blob_entry("config.json", CONFIG), "size": None}],
+    "a path with a NUL byte": [{**blob_entry("config.json", CONFIG), "path": "config\0.json"}],
+}
+DEEPLY_NESTED = "[" * 100_000 + "]" * 100_000
+
+
+@pytest.mark.parametrize("content", UNUSABLE_LISTINGS.values(), ids=UNUSABLE_LISTINGS.keys())
+def test_an_unusable_kept_listing_is_read_from_the_hub_again(fetching, content):
+    keep_listing(fetching, content)
+    assert fetched_files(fetching.fetch(FOLDER)) == LISTED
+
+
+def test_a_deeply_nested_kept_listing_is_reported_then_read_from_the_hub_again(fetching):
+    keep_listing(fetching, [])
+    kept_listing(fetching).write_text(DEEPLY_NESTED, encoding="utf-8")
+    lines = []
+    folder = fetching.fetch(FOLDER, lines.append)
+    assert (lines[0].startswith(f"the kept listing {kept_listing(fetching)} is not usable ("),
+            fetched_files(folder)) == (True, LISTED)
+
+
+def test_a_negative_size_in_a_listing_entry_is_refused():
+    with pytest.raises(ValueError, match="model.safetensors: the listing gives no size"):
+        Listing.from_entries([{**lfs_entry("model.safetensors", WEIGHTS), "size": -1}])
+
+
+def test_an_unusable_kept_listing_is_rewritten_from_the_hub(fetching):
+    keep_listing(fetching, [])
+    fetching.fetch(FOLDER)
+    assert len(json.loads(kept_listing(fetching).read_text())) == len(LISTED)
+
+
+def test_an_empty_kept_listing_without_the_hub_fails_instead_of_returning_the_folder(tmp_path, closed_port):
+    offline = Store(tmp_path / "home", tmp_path / "models", Hub(closed_port))
+    keep_listing(offline, [])
+    with pytest.raises(RuntimeError, match="listing: "):
+        offline.fetch(FOLDER)
+
+
+def test_a_hub_listing_that_names_no_file_fails_naming_its_url(fetching, hub):
+    FakeHub.pages = [[{"type": "directory", "path": "docs"}], []]
+    with pytest.raises(ValueError, match=re.escape(f"listing: {hub}/api/models/{FOLDER.repo}/tree/{FOLDER.revision}")
+                       + ".*names no file"):
+        fetching.fetch(FOLDER)
+
+
+def test_a_hub_listing_entry_without_a_digest_fails_naming_the_listing_url(fetching, hub):
+    FakeHub.pages[0][0]["lfs"]["oid"] = "not a sha256"
+    with pytest.raises(ValueError, match=re.escape(f"listing: {hub}/api/models/") + ".*model.safetensors: the listing "
+                       "gives no digest"):
+        fetching.fetch(FOLDER)
+
+
+def test_a_hub_page_that_is_not_a_list_fails_naming_the_listing_url(fetching, hub):
+    FakeHub.pages = [5, []]
+    with pytest.raises(ValueError, match=re.escape(f"listing: {hub}/api/models/{FOLDER.repo}/tree/{FOLDER.revision}")
+                       + ".*not a list"):
+        fetching.fetch(FOLDER)
+
+
+def test_a_hub_listing_path_with_a_nul_byte_fails_naming_the_listing_url(fetching, hub):
+    FakeHub.pages[1][0]["path"] = "config\0.json"
+    with pytest.raises(ValueError, match=re.escape(f"listing: {hub}/api/models/") + ".*outside the repository"):
+        fetching.fetch(FOLDER)
+
+
+def test_a_deeply_nested_hub_listing_fails_naming_its_url(fetching, hub, monkeypatch):
+    monkeypatch.setattr(FakeHub, "_listing", lambda self: self._send(200, DEEPLY_NESTED.encode()))
+    with pytest.raises(ValueError, match=re.escape(f"listing: {hub}/api/models/") + ".*nested too deeply"):
+        fetching.fetch(FOLDER)
+
+
+def test_a_hub_listing_that_does_not_parse_fails_naming_its_url(fetching, hub, monkeypatch):
+    monkeypatch.setattr(FakeHub, "_listing", lambda self: self._send(200, b"<html>"))
+    with pytest.raises(ValueError, match=re.escape(f"listing: {hub}/api/models/")):
+        fetching.fetch(FOLDER)
 
 
 def test_a_listing_write_cut_short_leaves_no_listing(fetching, monkeypatch):

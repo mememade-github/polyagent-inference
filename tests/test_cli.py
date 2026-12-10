@@ -1,4 +1,5 @@
 """The `up` command refuses an engine that reports another release than the profile declares (Docker stubbed)."""
+import json
 import subprocess
 
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from polyagent_inference import cli
 from polyagent_inference.engines.llamacpp.adapter import LlamaCpp
 from polyagent_inference.launch.store import Store
-from polyagent_inference.models.spec import load_model
+from polyagent_inference.models.spec import DATA_DIR, load_model
 from polyagent_inference.profiles.schema import EXAMPLES_DIR, load_profile
 from tiny_gguf import HAN_MIDDLE, write_gguf
 
@@ -20,7 +21,8 @@ def docker_calls(tmp_path, monkeypatch):
     model = load_model(load_profile(PROFILE).model)
     write_gguf(Store(tmp_path).checkpoint_path(model.artifacts[0]), ["a", HAN_MIDDLE])
     calls = []
-    monkeypatch.setattr(cli.docker, "start", lambda spec, placement: calls.append(("start", spec.name)))
+    monkeypatch.setattr(cli.docker, "create", lambda spec, placement: None)
+    monkeypatch.setattr(cli.docker, "start", lambda name: calls.append(("start", name)))
     monkeypatch.setattr(cli.docker, "wait_until_healthy", lambda spec, placement: "http://engine.invalid:8080")
     monkeypatch.setattr(cli.docker, "down", lambda name: calls.append(("down", name)))
     monkeypatch.setattr(cli.docker, "save_log", lambda name, folder: save_log(calls, name, folder))
@@ -77,31 +79,78 @@ def test_matching_release_keeps_the_container(tmp_path, docker_calls, monkeypatc
 @pytest.fixture
 def volume(docker_calls, monkeypatch):
     """A models volume; `fetch` and the copy are recorded with the other Docker actions."""
-    monkeypatch.setattr(cli.docker, "put_in_volume", lambda volume, image, checkpoint: docker_calls.append(("copy",)))
+    monkeypatch.setattr(cli.docker.ModelsVolume, "put",
+                        lambda self, artifact, checkpoint: docker_calls.append(("copy",)))
     monkeypatch.setattr(Store, "fetch", lambda self, artifact, report: docker_calls.append(("fetch",)))
     return docker_calls
 
 
-def up_with_volume(tmp_path, size_in_volume: int, monkeypatch) -> None:
-    """`up` with a volume whose `stat` of the GGUF file reports the given size."""
-    stat = subprocess.CompletedProcess([], 0, f"regular file {size_in_volume}\n", "")
-    monkeypatch.setattr(cli.docker, "docker", lambda *arguments: stat)
+def pinned_marker() -> dict:
+    artifact = load_model(load_profile(PROFILE).model).artifact(load_profile(PROFILE).checkpoint)
+    return json.loads(cli.docker.checkpoint_marker(artifact))
+
+
+def up_with_volume(tmp_path, marker: subprocess.CompletedProcess, monkeypatch) -> None:
+    """`up` with a volume whose `cat` of the checkpoint's marker gives this result."""
+    monkeypatch.setattr(cli.docker, "docker", lambda *arguments: marker)
     monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: "b13043")
     cli.main(["--home", str(tmp_path), "up", PROFILE, "--models", "models-volume"])
 
 
-def local_size(tmp_path) -> int:
-    return Store(tmp_path).checkpoint_path(load_model(load_profile(PROFILE).model).artifacts[0]).stat().st_size
+def marker_reading(identity: dict) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([], 0, json.dumps(identity, sort_keys=True), "")
 
 
-def test_a_volume_that_holds_the_local_checkpoint_is_used_without_fetching(tmp_path, volume, monkeypatch):
-    up_with_volume(tmp_path, local_size(tmp_path), monkeypatch)
+def test_a_volume_whose_marker_names_the_pinned_checkpoint_is_used_without_fetching(tmp_path, volume, monkeypatch):
+    up_with_volume(tmp_path, marker_reading(pinned_marker()), monkeypatch)
     assert volume == [("start", CONTAINER)]
 
 
-def test_a_volume_file_of_another_size_gets_the_checkpoint_fetched_and_copied(tmp_path, volume, monkeypatch):
-    up_with_volume(tmp_path, local_size(tmp_path) - 1, monkeypatch)
+def test_a_volume_whose_marker_names_another_revision_gets_the_checkpoint_fetched_and_copied(tmp_path, volume,
+                                                                                            monkeypatch):
+    up_with_volume(tmp_path, marker_reading({**pinned_marker(), "revision": "f" * 40}), monkeypatch)
     assert volume == [("fetch",), ("copy",), ("start", CONTAINER)]
+
+
+def test_a_marker_that_only_begins_with_the_pinned_one_does_not_count(tmp_path, volume, monkeypatch):
+    longer = marker_reading(pinned_marker())
+    up_with_volume(tmp_path, subprocess.CompletedProcess([], 0, longer.stdout + "0", ""), monkeypatch)
+    assert volume == [("fetch",), ("copy",), ("start", CONTAINER)]
+
+
+def test_a_volume_without_a_marker_gets_the_checkpoint_fetched_and_copied(tmp_path, volume, monkeypatch):
+    up_with_volume(tmp_path, subprocess.CompletedProcess([], 1, "", "cat: No such file or directory"), monkeypatch)
+    assert volume == [("fetch",), ("copy",), ("start", CONTAINER)]
+
+
+@pytest.fixture
+def port_taken(docker_calls, monkeypatch):
+    """`docker start` fails after `docker create` made the container, as when the host port is already allocated."""
+    def refused(name):
+        raise RuntimeError("docker start failed: Bind for 127.0.0.1:8080 failed: port is already allocated")
+
+    monkeypatch.setattr(cli.docker, "start", refused)
+    return docker_calls
+
+
+def test_a_failed_docker_start_keeps_the_log_then_removes_the_container(tmp_path, port_taken, monkeypatch):
+    up(tmp_path, "b13043", monkeypatch)
+    assert port_taken == [("log", CONTAINER), ("down", CONTAINER)]
+
+
+def test_a_failed_docker_start_exits_non_zero_naming_the_cause(tmp_path, port_taken, monkeypatch, capsys):
+    status = up(tmp_path, "b13043", monkeypatch)
+    assert (status, "port is already allocated; container " + CONTAINER + " removed" in capsys.readouterr().err) \
+        == (cli.FAILURE, True)
+
+
+def test_a_failed_docker_create_removes_no_container(tmp_path, docker_calls, monkeypatch):
+    def name_in_use(spec, placement):
+        raise RuntimeError("docker create failed: the container name is already in use")
+
+    monkeypatch.setattr(cli.docker, "create", name_in_use)
+    up(tmp_path, "b13043", monkeypatch)
+    assert docker_calls == []
 
 
 def test_undeclared_release_in_the_profile_is_refused(tmp_path, capsys):
@@ -230,3 +279,73 @@ def test_serve_refuses_an_engine_of_another_release(tmp_path, monkeypatch, capsy
     write_gguf(Store(tmp_path).checkpoint_path(model.artifacts[0]), ["a", HAN_MIDDLE])
     status = cli.main(["--home", str(tmp_path), "serve", PROFILE, "--engine-url", "http://engine.invalid:8080"])
     assert (status, "not serving" in capsys.readouterr().err) == (cli.FAILURE, True)
+
+
+# `--model-data-dir`: the operator's model data files, read with the bundled ones.
+
+@pytest.fixture
+def own_model(tmp_path):
+    """A model data file of the operator's: the bundled Qwen2.5 data under another name, and a profile naming it."""
+    folder = tmp_path / "model-data"
+    folder.mkdir()
+    data = json.loads((DATA_DIR / "qwen2.5-0.5b-instruct.json").read_text())
+    (folder / "my-qwen.json").write_text(json.dumps({**data, "name": "my-qwen"}), encoding="utf-8")
+    profile = json.loads(load_profile_text())
+    (tmp_path / "mine.json").write_text(json.dumps({**profile, "name": "mine", "model": "my-qwen"}), encoding="utf-8")
+    model = load_model(load_profile(PROFILE).model)
+    write_gguf(Store(tmp_path).checkpoint_path(model.artifacts[0]), ["a", HAN_MIDDLE])
+    return folder
+
+
+def test_a_model_in_the_model_data_dir_is_planned(tmp_path, own_model, capsys):
+    cli.main(["--home", str(tmp_path), "--model-data-dir", str(own_model), "plan", str(tmp_path / "mine.json")])
+    assert json.loads(capsys.readouterr().out)["model"] == "my-qwen"
+
+
+def test_a_model_name_defined_twice_names_both_files(tmp_path, own_model, capsys):
+    (own_model / "qwen2.5-0.5b-instruct.json").write_text("{}", encoding="utf-8")
+    cli.main(["--home", str(tmp_path), "--model-data-dir", str(own_model), "plan", PROFILE])
+    error = capsys.readouterr().err
+    assert (str(own_model / "qwen2.5-0.5b-instruct.json") in error,
+            str(DATA_DIR / "qwen2.5-0.5b-instruct.json") in error) == (True, True)
+
+
+def test_the_model_data_dir_is_passed_to_the_helper(tmp_path, own_model, docker_calls, helper_runs):
+    cli.main(["--home", str(tmp_path), "--model-data-dir", str(own_model), "up", str(tmp_path / "mine.json"),
+              "--models", str(tmp_path), "--network", "internal", "--check-in-network", "--helper-image", "x/py"])
+    assert ["--model-data-dir", str(own_model)] == helper_runs[0][1][4:6]
+
+
+@pytest.fixture
+def helper_arguments(monkeypatch):
+    """The `docker run` arguments of each foreground helper, which is not run."""
+    seen = []
+    monkeypatch.setattr(cli.Helper, "run", lambda self, role, command: seen.append(self.arguments(role, command)) or 0)
+    return seen
+
+
+@pytest.mark.parametrize("command", ["probe", "serve"])
+def test_a_helper_mounts_the_model_data_dir_read_only_and_receives_it(tmp_path, own_model, helper_arguments, command):
+    cli.main(["--home", str(tmp_path), "--model-data-dir", str(own_model), command, str(tmp_path / "mine.json"),
+              "--engine-url", "http://engine.invalid:8080", "--via-network", "internal", "--helper-image", "x/py"])
+    arguments, folder = helper_arguments[0], str(own_model.resolve())
+    assert (f"{folder}:{folder}:ro" in arguments, arguments[arguments.index("--model-data-dir") + 1]) == (True, folder)
+
+
+UNSAFE_ARTIFACT_FIELDS = [("repo", value) for value in (
+    "Qwen/Qwen2.5-0.5B-Instruct-GGUF/", "Qwen", "Qwen/a/b", "/Qwen/a", "Qwen/", "Qwen/.", "Qwen/..", "./a",
+    "Qwen/a b", "Qwen/a\n", "Qwen/a\0", "Qwen/a:b")] + [("file", value) for value in (
+    "../x.gguf", "a/../../x.gguf", "/etc/x.gguf", ".", "x\0.gguf")]
+
+
+@pytest.mark.parametrize("field, value", UNSAFE_ARTIFACT_FIELDS)
+def test_a_model_file_with_an_unsafe_repository_or_file_is_refused_naming_both(tmp_path, own_model, capsys, field,
+                                                                                value):
+    path = own_model / "my-qwen.json"
+    data = json.loads(path.read_text())
+    data["artifacts"][0][field] = value
+    path.write_text(json.dumps(data), encoding="utf-8")
+    status = cli.main(["--home", str(tmp_path), "--model-data-dir", str(own_model), "plan",
+                       str(tmp_path / "mine.json")])
+    error = capsys.readouterr().err
+    assert (status, f"{path}: " in error, repr(value) in error) == (cli.FAILURE, True, True)

@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
+from ..models.spec import is_inside_repository
+
 HUB = "https://huggingface.co"
 TOKEN_VARIABLE = "HF_TOKEN"          # the only place a token is read from; it is never printed or written
 BLOCK_BYTES = 1 << 20
@@ -22,6 +24,8 @@ PARTIAL_SUFFIX = ".part"
 PARTIAL_CONTENT = 206
 RANGE_NOT_SATISFIABLE = 416
 NEXT_PAGE = re.compile(r'<([^>]+)>;\s*rel="next"')
+SHA256 = re.compile(r"[0-9a-f]{64}")
+GIT_OBJECT = re.compile(r"[0-9a-f]{40}")
 TRANSFER_ERRORS = (OSError, http.client.HTTPException)   # a refused connection, an HTTP error, a cut response
 
 Report = Callable[[str], None]
@@ -58,19 +62,70 @@ class Digest:
 
 @dataclass(frozen=True)
 class RemoteFile:
-    """One file of a repository listing, with the digest the listing gives for it."""
+    """One file of a repository listing, with its size and the digest the listing gives for it."""
 
     path: str
+    size: int
     digest: Digest
 
     @classmethod
-    def from_entry(cls, entry: dict) -> RemoteFile:
-        path = PurePosixPath(entry["path"])
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError(f"the hub lists a path outside the repository: {entry['path']!r}")
-        lfs = entry.get("lfs")
-        digest = Digest.sha256(lfs["oid"]) if lfs else Digest.git_blob(entry["oid"], entry["size"])
-        return cls(str(path), digest)
+    def from_entry(cls, entry: object) -> RemoteFile:
+        """An entry in the hub's form; one without a path inside the repository, a size or a digest is refused."""
+        if not isinstance(entry, dict):
+            raise ValueError(f"a listed entry is not an object: {entry!r}")
+        path, size, lfs = entry.get("path"), entry.get("size"), entry.get("lfs")
+        if not is_inside_repository(path):
+            raise ValueError(f"the hub lists a path outside the repository: {path!r}")
+        if type(size) is not int or size < 0:
+            raise ValueError(f"{path}: the listing gives no size")
+        name = str(PurePosixPath(path))
+        if lfs is not None:
+            return cls(name, size, Digest.sha256(_listed_hash(lfs, SHA256, name)))
+        return cls(name, size, Digest.git_blob(_listed_hash(entry, GIT_OBJECT, name), size))
+
+    def entry(self) -> dict:
+        """The file in the hub's form, as `from_entry` reads it back."""
+        digest = {"lfs": {"oid": self.digest.value}} if self.digest.kind == "sha256" else {"oid": self.digest.value}
+        return {"type": "file", "path": self.path, "size": self.size, **digest}
+
+
+def _listed_hash(holder: object, pattern: re.Pattern, path: str) -> str:
+    value = holder.get("oid") if isinstance(holder, dict) else None
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ValueError(f"{path}: the listing gives no digest")
+    return value
+
+
+@dataclass(frozen=True)
+class Listing:
+    """The files of a repository at one revision: never empty, each with what `fetch` needs to check it."""
+
+    files: tuple[RemoteFile, ...]
+
+    @classmethod
+    def from_entries(cls, entries: object) -> Listing:
+        """Entries in the hub's form; directories are skipped, any other entry must be a usable file."""
+        if not isinstance(entries, list):
+            raise ValueError("the listing is not a list")
+        files = tuple(RemoteFile.from_entry(entry) for entry in entries if not _is_directory(entry))
+        if not files:
+            raise ValueError("the listing names no file")
+        return cls(files)
+
+    def entries(self) -> list[dict]:
+        return [remote.entry() for remote in self.files]
+
+
+def read_json(text: str | bytes) -> object:
+    """A JSON document; one nested too deeply to read fails like any other that does not parse."""
+    try:
+        return json.loads(text)
+    except RecursionError as error:
+        raise ValueError("the JSON is nested too deeply to read") from error
+
+
+def _is_directory(entry: object) -> bool:
+    return isinstance(entry, dict) and entry.get("type") == "directory"
 
 
 class Hub:
@@ -80,20 +135,31 @@ class Hub:
         self.base_url = base_url
         self._token = os.environ.get(TOKEN_VARIABLE)
 
-    def listing(self, repo: str, revision: str) -> list[dict]:
-        """The entry of every file of the repository at the revision, following the listing's pages."""
-        url, entries = f"{self.base_url}/api/models/{repo}/tree/{revision}?recursive=true", []
+    def listing(self, repo: str, revision: str) -> Listing:
+        """Every file of the repository at the revision, following the listing's pages. An answer that is not
+        a usable listing fails, naming the listing's URL."""
+        url = f"{self.base_url}/api/models/{repo}/tree/{revision}?recursive=true"
+        try:
+            return Listing.from_entries(self._entries(url))
+        except ValueError as error:
+            raise ValueError(f"listing: {url}: {error}") from error
+
+    def _entries(self, url: str | None) -> list:
+        entries = []
         while url:
             page, url = self._page(url)
             entries.extend(page)
-        return [entry for entry in entries if entry["type"] == "file"]
+        return entries
 
     def _page(self, url: str) -> tuple[list, str | None]:
         try:
             with self._open(url) as response:
-                return json.load(response), _next_page(response.headers.get("Link", ""))
+                page, following = read_json(response.read()), _next_page(response.headers.get("Link", ""))
         except TRANSFER_ERRORS as error:
             raise RuntimeError(f"listing: {url}: {error}") from error
+        if not isinstance(page, list):
+            raise ValueError("a page of the listing is not a list")
+        return page, following
 
     def file_url(self, repo: str, revision: str, path: str) -> str:
         return f"{self.base_url}/{repo}/resolve/{revision}/{urllib.parse.quote(path)}"

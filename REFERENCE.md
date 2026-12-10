@@ -72,12 +72,14 @@ later and nothing else installed. (`pyproject.toml` also declares a
 models directory, `PROFILE` a profile file or the name of a bundled example,
 `NET` the engine's Docker network, `PUBLIC` a network that is not internal,
 `ENGINE` the engine container's name (`polyagent-inference-<profile name>`),
-`PORT` the engine's port (8080 llama.cpp, 8000 vLLM, 30000 SGLang).
+`PORT` the engine's port (8080 llama.cpp, 8000 vLLM, 30000 SGLang), `DEFS` a folder of
+your own model data files.
 
 ```bash
 export PYTHONPATH=src
 pai() { python3 -m polyagent_inference.cli --home STORE --models-dir MODELS "$@"; }   # bash and zsh
-pai fetch PROFILE                  # download the checkpoint into MODELS/<repository name>/ and check every file;
+pai fetch PROFILE                  # when it must come first: ARCHITECTURE.md section 6;
+                                    # download the checkpoint into MODELS/<repository name>/ and check every file;
                                     # run again to continue; a file that does not match is replaced in the same run;
                                     # a folder's listing is kept, so a complete folder is checked without the network;
                                     # a token, if needed, only from HF_TOKEN; a failure names the file and its URL
@@ -103,13 +105,16 @@ pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --o
 
 `--models` names a Docker volume or another host directory instead of
 `MODELS`; of a host directory only the checkpoint's folder is mounted. With a
-volume, `up` fetches and copies the checkpoint in unless the volume holds the
-local one: a GGUF file of the same size, or a folder of that name. A folder
-copy cut short is not detected, and a folder already in the volume is not
-updated after the model's pinned revision changes; remove the volume
-(`docker volume rm`) to receive the new or complete files. Files the pinned revision no
-longer lists stay in the models folder and are copied with it. No run has yet
-used a token against a gated repository.
+volume, `up` fetches and copies the checkpoint in unless the volume's marker
+names the pinned one; what the marker guarantees is in ARCHITECTURE.md
+section 6. No run has yet used a token against a gated repository.
+`--model-data-dir DEFS`, before the command, reads your model data files
+(`DEFS/<model>.json`, the bundled files' format) with the bundled ones, so a
+profile can name a model the package does not ship; a model name found in both
+is an error naming both files. Give it to each command that reads the model:
+`fetch`, `plan`, `render`, `up`, `serve` and `probe`.
+Options before the command are spelled in full; an abbreviation such as `--hom`
+is refused.
 `--url` of `measure` and `evaluate` is the gateway or an engine; through the
 gateway the result also carries the totals of its output checks. In a helper
 (`--via-network`) they see, at their host paths, only this package's source

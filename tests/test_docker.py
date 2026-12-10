@@ -6,10 +6,11 @@ import subprocess
 import pytest
 
 from polyagent_inference.core.engine import LaunchSpec, Mount
-from polyagent_inference.launch.docker import Placement, render_compose, resource_arguments, run_arguments
+from polyagent_inference.launch.docker import Placement, render_compose, resource_arguments, create_arguments
 from polyagent_inference.launch import docker as docker_module
 from polyagent_inference.launch import helper as helper_module
 from polyagent_inference.launch.helper import PACKAGE_SOURCE, Helper, Publication
+from polyagent_inference.models.spec import ModelArtifact
 
 MODELS = Mount("models", "/models", "Tiny-Thinker")
 SPEC = LaunchSpec("example/vllm", ("/models/Tiny-Thinker",), {"A": "1"}, (MODELS, Mount("/srv/masks", "/masks")),
@@ -38,11 +39,11 @@ def test_resources_become_docker_options():
 
 
 def test_engine_on_a_network_publishes_no_port():
-    assert "-p" not in run_arguments(SPEC, Placement("/srv/models", "internal"))
+    assert "-p" not in create_arguments(SPEC, Placement("/srv/models", "internal"))
 
 
 def test_engine_without_a_network_publishes_on_loopback():
-    arguments = run_arguments(SPEC, Placement("/srv/models"))
+    arguments = create_arguments(SPEC, Placement("/srv/models"))
     assert arguments[arguments.index("-p") + 1] == "127.0.0.1:8000:8000"
 
 
@@ -148,3 +149,101 @@ def test_container_log_is_named_by_container_and_utc_time(tmp_path, monkeypatch)
     logs = subprocess.CompletedProcess(["docker", "logs", "engine"], 0, stdout=b"")
     monkeypatch.setattr(docker_module.subprocess, "run", lambda arguments, **options: logs)
     assert re.fullmatch(r"engine-\d{8}T\d{6}Z\.log", docker_module.save_log("engine", tmp_path).name)
+
+
+# The models volume: a checkpoint counts as held only when its marker, written after a complete copy, names it.
+
+GGUF = ModelArtifact("q", "gguf", "owner/Tiny-GGUF", "0" * 40, "tiny.gguf", "a" * 64)
+
+
+@pytest.fixture
+def volume_commands(monkeypatch):
+    """Docker commands of the volume, recorded; `cat` answers with the marker set in `answers`."""
+    commands, answers = [], {"cat": subprocess.CompletedProcess([], 1, "", "No such file")}
+
+    def run(*arguments):
+        commands.append(arguments)
+        verb = arguments[3] if arguments[:3] == ("run", "--rm", "--entrypoint") else arguments[0]
+        return answers.get(verb, subprocess.CompletedProcess([], 0, "helper-id\n", ""))
+
+    monkeypatch.setattr(docker_module, "docker", run)
+    return commands, answers
+
+
+def test_a_marker_naming_the_pinned_checkpoint_is_held(volume_commands):
+    volume_commands[1]["cat"] = subprocess.CompletedProcess([], 0, docker_module.checkpoint_marker(GGUF), "")
+    assert docker_module.ModelsVolume("v", "image").holds(GGUF)
+
+
+def test_a_marker_for_another_sha256_is_not_held(volume_commands):
+    other = ModelArtifact("q", "gguf", "owner/Tiny-GGUF", "0" * 40, "tiny.gguf", "b" * 64)
+    volume_commands[1]["cat"] = subprocess.CompletedProcess([], 0, docker_module.checkpoint_marker(other), "")
+    assert not docker_module.ModelsVolume("v", "image").holds(GGUF)
+
+
+def test_a_volume_without_the_marker_is_not_held(volume_commands):
+    assert not docker_module.ModelsVolume("v", "image").holds(GGUF)
+
+
+def test_put_removes_the_old_folder_and_marker_copies_then_writes_the_marker_last(volume_commands, tmp_path):
+    checkpoint = tmp_path / "Tiny-GGUF" / "tiny.gguf"
+    checkpoint.parent.mkdir()
+    checkpoint.write_bytes(b"gguf")
+    docker_module.ModelsVolume("v", "image").put(GGUF, checkpoint)
+    steps = [(command[0], command[-1]) for command in volume_commands[0]]
+    assert steps == [("volume", "v"), ("run", "/models/Tiny-GGUF"), ("create", "image"),
+                     ("cp", "helper-id:/models/Tiny-GGUF"), ("cp", "helper-id:/models/Tiny-GGUF/tiny.gguf"),
+                     ("cp", "helper-id:/models/Tiny-GGUF.checkpoint.json"), ("rm", "helper-id")]
+
+
+THINKER = ModelArtifact("w", "safetensors", "owner/Tiny-Thinker", "1" * 40, "")
+
+
+def copied_sources(commands) -> list:
+    return [(command[1], command[2]) for command in commands if command[0] == "cp"][:-1]
+
+
+def test_put_copies_the_real_folder_behind_a_linked_checkpoint_folder(volume_commands, tmp_path):
+    real = tmp_path / "real" / "Tiny-Thinker"
+    real.mkdir(parents=True)
+    (real / "config.json").write_text("{}")
+    (tmp_path / "Tiny-Thinker").symlink_to(real)
+    docker_module.ModelsVolume("v", "image").put(THINKER, tmp_path / "Tiny-Thinker")
+    assert copied_sources(volume_commands[0]) == [(str(real), "helper-id:/models/Tiny-Thinker")]
+
+
+def test_put_copies_the_real_file_behind_a_linked_gguf_file_under_the_file_name(volume_commands, tmp_path):
+    blob = tmp_path / "blobs" / "0123abcd"
+    blob.parent.mkdir()
+    blob.write_bytes(b"gguf")
+    (tmp_path / "Tiny-GGUF").mkdir()
+    (tmp_path / "Tiny-GGUF" / "tiny.gguf").symlink_to(blob)
+    docker_module.ModelsVolume("v", "image").put(GGUF, tmp_path / "Tiny-GGUF" / "tiny.gguf")
+    assert copied_sources(volume_commands[0])[-1] == (str(blob), "helper-id:/models/Tiny-GGUF/tiny.gguf")
+
+
+def test_put_refuses_a_folder_with_a_link_inside_before_any_docker_command(volume_commands, tmp_path):
+    (tmp_path / "blob").write_text("{}")
+    folder = tmp_path / "Tiny-Thinker" / "nested"
+    folder.mkdir(parents=True)
+    (folder / "config.json").symlink_to(tmp_path / "blob")
+    with pytest.raises(ValueError, match=f"{folder / 'config.json'} is a symbolic link"):
+        docker_module.ModelsVolume("v", "image").put(THINKER, tmp_path / "Tiny-Thinker")
+    assert volume_commands[0] == []
+
+
+@pytest.mark.parametrize("repo", ["owner/Tiny-GGUF/", "owner/.", "owner/.."])
+def test_put_refuses_a_folder_name_beyond_one_folder_before_any_docker_command(volume_commands, tmp_path, repo):
+    unsafe = ModelArtifact("q", "gguf", repo, "0" * 40, "tiny.gguf", "a" * 64)
+    with pytest.raises(ValueError, match="no folder name for the models volume"):
+        docker_module.ModelsVolume("v", "image").put(unsafe, tmp_path / "tiny.gguf")
+    assert volume_commands[0] == []
+
+
+def test_put_refuses_a_gguf_file_in_a_repository_subfolder_before_any_docker_command(volume_commands, tmp_path):
+    nested = ModelArtifact("q", "gguf", "owner/Tiny-GGUF", "0" * 40, "sub/tiny.gguf", "a" * 64)
+    (tmp_path / "Tiny-GGUF" / "sub").mkdir(parents=True)
+    (tmp_path / "Tiny-GGUF" / "sub" / "tiny.gguf").write_bytes(b"gguf")
+    with pytest.raises(ValueError, match="sub/tiny.gguf is in a repository subfolder"):
+        docker_module.ModelsVolume("v", "image").put(nested, tmp_path / "Tiny-GGUF" / "sub" / "tiny.gguf")
+    assert volume_commands[0] == []

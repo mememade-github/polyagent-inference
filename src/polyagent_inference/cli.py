@@ -65,9 +65,13 @@ class Setup:
 
 def load_setup(arguments: argparse.Namespace) -> Setup:
     profile = load_profile(arguments.profile)
-    model = load_model(profile.model)
+    model = load_model(profile.model, _model_data_dirs(arguments))
     store = Store(arguments.home, arguments.models_dir)
     return Setup(profile, model, engine_for(profile.engine, profile.release), store)
+
+
+def _model_data_dirs(arguments: argparse.Namespace) -> tuple[Path, ...]:
+    return (arguments.model_data_dir,) if arguments.model_data_dir else ()
 
 
 def placement_of(arguments: argparse.Namespace) -> docker.Placement:
@@ -108,7 +112,11 @@ def up(arguments: argparse.Namespace) -> int:
     if arguments.check_in_network and not placement.network:
         raise ValueError("--check-in-network needs --network")
     _place_checkpoint(setup, placement)
-    docker.start(launch, placement)
+    docker.create(launch, placement)
+    try:
+        docker.start(launch.name)
+    except RuntimeError as problem:
+        raise RuntimeError(f"{problem}; {_remove_failed(arguments, launch.name)}") from problem
     if arguments.check_in_network:
         return _confirm_in_network(arguments, launch, placement)
     return _confirm_on_host(arguments, setup, launch, placement)
@@ -185,16 +193,15 @@ def _try_identify(engine: Engine, base_url: str, deadline: float) -> str | None:
 
 
 def _place_checkpoint(setup: Setup, placement: docker.Placement) -> None:
-    """Fetch and copy the checkpoint only when the volume does not hold the local one, so a start needs no network
-    then."""
+    """Fetch and copy the checkpoint only when the volume's marker does not name the pinned one, so a start needs no
+    network and hashes nothing then."""
     if not docker.is_volume(placement.models):
         return
-    artifact = setup.checkpoint()
-    local = setup.store.checkpoint_path(artifact)
-    if local.exists() and docker.volume_holds(placement.models, setup.profile.image, local, artifact.folder()):
+    artifact, volume = setup.checkpoint(), docker.ModelsVolume(placement.models, setup.profile.image)
+    if volume.holds(artifact):
         print(f"checkpoint already in volume {placement.models}", file=sys.stderr)
         return
-    docker.put_in_volume(placement.models, setup.profile.image, setup.store.fetch(artifact, _progress))
+    volume.put(artifact, setup.store.fetch(artifact, _progress))
     print(f"checkpoint copied into volume {placement.models}", file=sys.stderr)
 
 
@@ -326,17 +333,21 @@ def _file_helper(arguments: argparse.Namespace, inputs: Sequence[Path | None],
 
 
 def _helper(arguments: argparse.Namespace, network: str) -> Helper:
-    """A container on the engine's network that sees the store, the models and the profile at their host paths."""
+    """A container on the engine's network that sees the store, the models, the profile and the model data at their
+    host paths."""
     store = Store(arguments.home, arguments.models_dir)
     profile = Path(arguments.profile).resolve()
-    readable = (str(store.models_dir), *([str(profile.parent)] if profile.is_file() else []))
+    readable = (str(store.models_dir), *([str(profile.parent)] if profile.is_file() else []),
+                *(str(folder.resolve()) for folder in _model_data_dirs(arguments)))
     image = arguments.helper_image or load_profile(arguments.profile).image
     return Helper(network, image, (str(Path(arguments.home).resolve()),), readable)
 
 
 def _store_options(arguments: argparse.Namespace) -> list[str]:
     store = Store(arguments.home, arguments.models_dir)
-    return ["--home", str(Path(arguments.home).resolve()), "--models-dir", str(store.models_dir.resolve())]
+    model_data = [text for folder in _model_data_dirs(arguments)
+                  for text in ("--model-data-dir", str(folder.resolve()))]
+    return ["--home", str(Path(arguments.home).resolve()), "--models-dir", str(store.models_dir.resolve()), *model_data]
 
 
 def _profile_reference(arguments: argparse.Namespace) -> str:
@@ -349,9 +360,12 @@ COMMANDS = {"fetch": fetch, "plan": plan, "render": render, "up": up, "down": do
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="polyagent-inference")
+    # Without abbreviations, `--model` of `measure` and `evaluate` is not read as a prefix of the global options.
+    top = argparse.ArgumentParser(prog="polyagent-inference", allow_abbrev=False)
     top.add_argument("--home", type=Path, default=default_root(), help="store root (default: %(default)s)")
     top.add_argument("--models-dir", type=Path, help="models directory (default: <store root>/models)")
+    top.add_argument("--model-data-dir", type=Path,
+                     help="folder of the operator's own model data files, read with the bundled ones")
     top.add_argument("--plugins-dir", type=Path, default=CHECKOUT_PLUGINS if CHECKOUT_PLUGINS.is_dir() else None,
                      help="this repository's engine plugins (default: %(default)s)")
     commands = top.add_subparsers(dest="command", required=True)

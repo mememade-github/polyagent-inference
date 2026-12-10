@@ -11,7 +11,7 @@ from typing import Callable, Iterable
 from ..core.primitives import ArtifactRef
 from ..models.spec import ModelArtifact
 from ..models.vocabulary import read_vocabulary
-from .hub import PARTIAL_SUFFIX, Digest, Hub, RemoteFile, Report, silent
+from .hub import PARTIAL_SUFFIX, Digest, Hub, Listing, Report, read_json, silent
 
 HOME_VARIABLE = "POLYAGENT_INFERENCE_HOME"
 KEY_LENGTH = 24
@@ -49,31 +49,33 @@ class Store:
 
     def fetch(self, artifact: ModelArtifact, report: Report = silent) -> Path:
         """The checkpoint at its pinned revision: a GGUF file checked against its declared sha256, or every file of
-        a safetensors repository checked against the hub's listing. Files already present and matching are kept."""
+        a safetensors repository checked against the hub's listing. Files already present and matching are kept.
+        Every file the path holds when this returns was checked; a listing that names no file is never used."""
         if artifact.file:
             path = self.checkpoint_path(artifact)
             digest = Digest.sha256(artifact.sha256) if artifact.sha256 else None
             self.hub.fetch(self.hub.file_url(artifact.repo, artifact.revision, artifact.file), path, digest, report)
             return path
         folder = self.checkpoint_folder(artifact)
-        for remote in self.listing(artifact, report):
+        for remote in self.listing(artifact, report).files:
             url = self.hub.file_url(artifact.repo, artifact.revision, remote.path)
             self.hub.fetch(url, folder / remote.path, remote.digest, report)
         return folder
 
-    def listing(self, artifact: ModelArtifact, report: Report = silent) -> list[RemoteFile]:
+    def listing(self, artifact: ModelArtifact, report: Report = silent) -> Listing:
         """The hub's listing of the pinned commit, read from the hub once and then from the derived files: a commit
-        does not change, so a later fetch contacts the hub only to download a file. A kept listing that does not
-        parse is read from the hub again."""
+        does not change, so a later fetch contacts the hub only to download a file. A kept listing that is not
+        a usable listing (it does not parse, names no file, or an entry lacks its path, size or digest) is read from
+        the hub again."""
         if not COMMIT.fullmatch(artifact.revision):
             raise ValueError(f"{artifact.repo}: revision {artifact.revision!r} is not a full commit id; a folder "
                              "checkpoint must pin one, because its listing is kept")
         path = self.derived_folder(artifact) / f"listing-{artifact.revision}.json"
-        entries = _kept_listing(path, report)
-        if entries is None:
-            entries = self.hub.listing(artifact.repo, artifact.revision)
-            _write_json(path, entries)
-        return [RemoteFile.from_entry(entry) for entry in entries]
+        listing = _kept_listing(path, report)
+        if listing is None:
+            listing = self.hub.listing(artifact.repo, artifact.revision)
+            _write_json(path, listing.entries())
+        return listing
 
     def vocabulary(self, artifact: ModelArtifact) -> list[bytes]:
         path = self.checkpoint_path(artifact)
@@ -117,13 +119,13 @@ def _single_token(vocabulary: list[bytes], marker: str) -> int:
     return matches[0]
 
 
-def _kept_listing(path: Path, report: Report) -> list | None:
+def _kept_listing(path: Path, report: Report) -> Listing | None:
     if not path.is_file():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except ValueError:
-        report(f"the kept listing {path} does not parse; reading it from the hub again")
+        return Listing.from_entries(read_json(path.read_text(encoding="utf-8")))
+    except ValueError as problem:
+        report(f"the kept listing {path} is not usable ({problem}); reading it from the hub again")
         return None
 
 

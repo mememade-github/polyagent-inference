@@ -31,7 +31,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 ## Operations
 
 - [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md): the three bundled Qwen4 profiles, their `parallel` and warmed figures, what limits each above its `parallel`, GPU budget rules.
-- [operations/launch.md](operations/launch.md): `fetch`, `up`, the helper on the engine's network, release checks, launch faults fixed.
+- [operations/launch.md](operations/launch.md): `fetch`, `up`, the volume marker, the operator's model files, the helper on the engine's network, release checks, launch faults fixed.
 - [operations/measurement.md](operations/measurement.md): `measure` (with its warm-up wave) and `evaluate` method, the slow first wave after a launch, the latency bound, repeat noise, and the table of runs every page cites.
 
 ## Knowledge kept elsewhere

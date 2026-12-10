@@ -1,17 +1,22 @@
-"""The bundled Qwen4 model data and example profiles."""
+"""The bundled model data and example profiles."""
 import json
 
 import pytest
 
 from polyagent_inference import cli
 from polyagent_inference.api.server import LISTEN_BACKLOG
-from polyagent_inference.models.spec import Trait, load_model
+from polyagent_inference.models.spec import DATA_DIR, Trait, load_model
 from polyagent_inference.profiles.schema import EXAMPLES_DIR, load_profile
 from tiny_tokenizer import CLOSE, OPEN, write_tiktoken
 
 PROFILE = "qwen4-rtx5090-chat"
 DEDICATED = "qwen4-rtx5090-dedicated-chat"
 DEDICATED_MTP = "qwen4-rtx5090-dedicated-mtp-chat"
+
+
+@pytest.mark.parametrize("path", sorted(DATA_DIR.glob("*.json")), ids=lambda path: path.stem)
+def test_each_bundled_model_file_loads_with_its_repositories_and_files_checked(path):
+    assert load_model(path.stem).artifacts
 
 
 def test_qwen4_has_reasoning_markers_and_a_prediction_head():

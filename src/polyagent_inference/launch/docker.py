@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from ..core.engine import LaunchSpec, Mount
 from ..http import OK_STATUS, request_json
+from ..models.spec import ModelArtifact
 
 MODELS_SOURCE = "models"
 PLUGINS_SOURCE = "plugins"
@@ -21,6 +23,8 @@ ERROR_TAIL_CHARACTERS = 800
 HEALTH_POLL_SECONDS = 1
 HEALTH_REQUEST_SECONDS = 5
 LOG_TIME_FORMAT = "%Y%m%dT%H%M%SZ"
+FOLDER_MODE = 0o755                  # a GGUF file's folder in a volume, readable by an engine of any user
+MARKER_SUFFIX = ".checkpoint.json"   # `/models/<folder>.checkpoint.json`, beside the checkpoint's folder in a volume
 
 
 def docker(*arguments: str) -> subprocess.CompletedProcess:
@@ -41,24 +45,92 @@ def is_volume(models: str) -> bool:
 
 # The models volume.
 
-def volume_holds(volume: str, image: str, checkpoint: Path, folder: str) -> bool:
-    """Whether the volume holds the checkpoint: a file of the same size, or a folder of that name."""
-    target = f"/{MODELS_SOURCE}/{folder}" + (f"/{checkpoint.name}" if checkpoint.is_file() else "")
-    result = docker("run", "--rm", "--entrypoint", "stat", "-v", f"{volume}:/{MODELS_SOURCE}:ro", image,
-                    "-c", "%F %s", target)
-    expected = f"regular file {checkpoint.stat().st_size}" if checkpoint.is_file() else "directory"
-    return result.returncode == 0 and result.stdout.strip().startswith(expected)
+def checkpoint_marker(artifact: ModelArtifact) -> str:
+    """The pinned identity a volume's marker must state: repository and revision, and for a single file its name
+    and declared sha256."""
+    identity = {"repo": artifact.repo, "revision": artifact.revision}
+    if artifact.file:
+        identity.update(file=artifact.file, sha256=artifact.sha256)
+    return json.dumps(identity, sort_keys=True)
 
 
-def put_in_volume(volume: str, image: str, checkpoint: Path) -> None:
-    """Copy the checkpoint's folder into the volume."""
-    docker_checked("volume", "create", volume)
-    helper = docker_checked("create", "-v", f"{volume}:/{MODELS_SOURCE}", image)
-    try:
-        source = checkpoint.parent if checkpoint.is_file() else checkpoint
-        docker_checked("cp", str(source), f"{helper}:/{MODELS_SOURCE}/")
-    finally:
-        docker("rm", "-f", helper)
+@dataclass(frozen=True)
+class ModelsVolume:
+    """A Docker volume of checkpoints, read and written through containers of the engine image (its `cat` and
+    `rm`). The marker of a checkpoint is written only after its folder was copied whole."""
+
+    name: str
+    image: str
+
+    def holds(self, artifact: ModelArtifact) -> bool:
+        """Whether the checkpoint's marker states exactly the pinned identity. Files changed in the volume by
+        hand after the copy are not detected."""
+        result = docker("run", "--rm", "--entrypoint", "cat", "-v", f"{self.name}:/{MODELS_SOURCE}:ro", self.image,
+                        _marker_target(artifact))
+        return result.stdout == checkpoint_marker(artifact)
+
+    def put(self, artifact: ModelArtifact, checkpoint: Path) -> None:
+        """Remove the checkpoint's marker and folder from the volume, copy the local checkpoint in as real files, then
+        write the marker."""
+        _refuse_file_in_subfolder(artifact)
+        folder, real = f"/{MODELS_SOURCE}/{_volume_folder(artifact)}", _real_checkpoint(checkpoint)
+        docker_checked("volume", "create", self.name)
+        docker_checked("run", "--rm", "--entrypoint", "rm", "-v", f"{self.name}:/{MODELS_SOURCE}", self.image,
+                       "-rf", _marker_target(artifact), folder)
+        helper = docker_checked("create", "-v", f"{self.name}:/{MODELS_SOURCE}", self.image)
+        try:
+            _copy_checkpoint(helper, real, f"{folder}/{checkpoint.name}" if real.is_file() else folder)
+            _copy_marker(helper, artifact)
+        finally:
+            docker("rm", "-f", helper)
+
+
+def _volume_folder(artifact: ModelArtifact) -> str:
+    """The checkpoint's folder name in the volume. A name that is empty, `.`, `..` or holds a slash is refused, so a
+    removal names only one folder under the models root and the marker beside it."""
+    name = artifact.folder()
+    if name in ("", ".", "..") or "/" in name:
+        raise ValueError(f"repository {artifact.repo!r} gives no folder name for the models volume: {name!r}")
+    return name
+
+
+def _refuse_file_in_subfolder(artifact: ModelArtifact) -> None:
+    """The volume copy places a GGUF file directly in the checkpoint's folder, where the engine would not find a
+    file the repository keeps in a subfolder."""
+    if "/" in artifact.file:
+        raise ValueError(f"{artifact.repo}: {artifact.file} is in a repository subfolder, which cannot be placed in a "
+                         "models volume; a models directory (--models-dir) serves it")
+
+
+def _real_checkpoint(checkpoint: Path) -> Path:
+    """The checkpoint with links to it followed. A folder with a link inside is refused: `docker cp` would copy the
+    link, which leads nowhere in the volume."""
+    real = checkpoint.resolve()
+    inner = sorted(real.rglob("*")) if real.is_dir() else []
+    link = next((path for path in inner if path.is_symlink()), None)
+    if link is not None:
+        raise ValueError(f"{link} is a symbolic link; the copy into a models volume needs real files")
+    return real
+
+
+def _copy_checkpoint(helper: str, real: Path, target: str) -> None:
+    """A folder is copied whole; a GGUF file alone, into an empty folder of the checkpoint's name."""
+    if real.is_file():
+        with tempfile.TemporaryDirectory() as empty:
+            Path(empty).chmod(FOLDER_MODE)
+            docker_checked("cp", empty, f"{helper}:{PurePosixPath(target).parent}")
+    docker_checked("cp", str(real), f"{helper}:{target}")
+
+
+def _marker_target(artifact: ModelArtifact) -> str:
+    return f"/{MODELS_SOURCE}/{_volume_folder(artifact)}{MARKER_SUFFIX}"
+
+
+def _copy_marker(helper: str, artifact: ModelArtifact) -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        marker = Path(scratch) / f"{_volume_folder(artifact)}{MARKER_SUFFIX}"
+        marker.write_text(checkpoint_marker(artifact), encoding="utf-8")
+        docker_checked("cp", str(marker), f"{helper}:{_marker_target(artifact)}")
 
 
 @dataclass(frozen=True)
@@ -112,16 +184,21 @@ def _gigabytes(amount: float | None) -> str | None:
     return f"{amount:g}g"
 
 
-def run_arguments(spec: LaunchSpec, placement: Placement) -> list[str]:
+def create_arguments(spec: LaunchSpec, placement: Placement) -> list[str]:
     environment = [text for name, value in spec.environment.items() for text in ("-e", f"{name}={value}")]
     volumes = [text for mount in spec.mounts for text in ("-v", placement.volume_argument(mount))]
     reach = placement.reach_arguments(spec)
-    return ["run", "-d", "--name", spec.name, *reach, *resource_arguments(spec), *environment, *volumes,
+    return ["create", "--name", spec.name, *reach, *resource_arguments(spec), *environment, *volumes,
             spec.image, *spec.arguments]
 
 
-def start(spec: LaunchSpec, placement: Placement) -> None:
-    docker_checked(*run_arguments(spec, placement))
+def create(spec: LaunchSpec, placement: Placement) -> None:
+    """The engine container, not started. A failure here leaves no container of this launch."""
+    docker_checked(*create_arguments(spec, placement))
+
+
+def start(name: str) -> None:
+    docker_checked("start", name)
 
 
 def wait_until_healthy(spec: LaunchSpec, placement: Placement) -> str:
