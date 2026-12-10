@@ -20,7 +20,7 @@ Three bundled Qwen4 profiles split one RTX 5090 three ways: a shared card (26.0 
 
 ## Results
 
-Tokens per second and first-token p99 per level, runs 1 / 2 of one launch, the bundled profiles as in the tree:
+Tokens per second and first-token p99 per level, runs 1 / 2 of one launch, the bundled profiles as in the tree with the plugin before the tail rule; with it (round 13) throughput was 0.6 to 1.6 % (means of the two runs) lower ([../techniques/script-guard.md](../techniques/script-guard.md)):
 
 | | `qwen4-rtx5090-chat` | `qwen4-rtx5090-dedicated-chat` | `qwen4-rtx5090-dedicated-mtp-chat` |
 |---|---|---|---|

@@ -17,6 +17,7 @@ The llama.cpp adapter serves release b13043, the newest build tag with a server 
 | Tool calls through the chat template (`--jinja`, on by default; L12), `qwen2` family, `tool_choice` `auto` | adopted | probe `tool_calls`; gateway checks below |
 | `tool_choice` `required`, a named function, `parallel_tool_calls: false` | tried, not adopted | not enforced or ignored by the engine (L13); refused by the adapter |
 | In-engine logits processor | not tried | the server documents no hook for one (L4) |
+| The tail rule of `script_guard`, closing the byte path | not tried | `logit_bias` carries no state across tokens and no hook exists (L4), so a banned letter can still be spelled byte by byte (ARCHITECTURE.md section 4.3) |
 | Reasoning budget by `--reasoning-budget` | not tried | a launch flag (L5), a process slot in the design, not implemented (ARCHITECTURE.md section 4.4); needs a model with reasoning markers on llama.cpp and the probe `reasoning_budget` |
 | `reasoning_effort` and other reasoning fields (L5) | not tried | not declared; the served model has no reasoning markers |
 | Speculative decoding `--spec-type`, `--spec-draft-model` (L6) | not tried | not declared; draft-model speculation and fetching a draft model are not implemented |

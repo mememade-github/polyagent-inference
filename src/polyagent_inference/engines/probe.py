@@ -30,6 +30,7 @@ class ProbeTarget:
     parallel: int
     checkpoint: str            # the checkpoint's path below the models mount: "<folder>" or "<folder>/<file>"
     mask_folder: str           # host folder of the checkpoint's derived files, mounted into an engine that reads masks
+    vocabulary: str = ""       # host path the checkpoint's vocabulary is read from, for probes that derive a mask
 
 
 @dataclass(frozen=True)

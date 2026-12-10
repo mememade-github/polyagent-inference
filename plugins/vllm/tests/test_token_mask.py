@@ -12,6 +12,11 @@ SLOTS = 4
 LENGTH = 32
 OPEN, CLOSE = 1, 2
 HAN, KANA, WORD = 5, 6, 9
+LEAD, C81, C82, WORD_LEAD = 10, 11, 12, 13       # bytes e3, 81, 82, and "a" followed by e3
+# As script_guard writes it for kana: after e3 the byte 82 (only kana follow e3 82); after e3 81 both 81 and 82
+# (each finishes a hiragana letter).
+GUARD_TAILS = {"tails": {"e3": [C82], "e381": [C81, C82]}, "ends": {"e3": [LEAD, WORD_LEAD]},
+               "continuations": {"81": [C81], "82": [C82]}}
 
 
 class Buffer:
@@ -32,8 +37,10 @@ class TokenMaskOnCpu(MaskDirectoryCase):
         from polyagent_vllm.token_mask import TokenMask
 
         self.torch = torch
-        for name, ids in (("han", [HAN]), ("kana", [KANA])):
+        for name, ids in (("han", [HAN]), ("kana", [KANA]), ("guard", [HAN])):
             (self.mask_dir / f"{name}.json").write_text(json.dumps(ids), encoding="utf-8")
+        (self.mask_dir / "tails").mkdir()
+        (self.mask_dir / "tails" / "guard.json").write_text(json.dumps(GUARD_TAILS), encoding="utf-8")
         (self.mask_dir / "markers.json").write_text(json.dumps({"open": OPEN, "close": CLOSE}), encoding="utf-8")
         self.tokens = torch.zeros((SLOTS, LENGTH), dtype=torch.int32)
         self.prefill = torch.zeros(SLOTS, dtype=torch.int32)
@@ -61,10 +68,11 @@ class TokenMaskOnCpu(MaskDirectoryCase):
         torch = self.torch
         rows = [(slot, local, token) for slot, inputs in requests for local, token in enumerate(inputs)]
         slots = torch.tensor([slot for slot, _ in requests])
+        positions = [int(self.total[slot]) - 1 + local for slot, local, _ in rows]     # row 0 feeds the last token
         ctx = interface.LogitsContext(
             expanded_idx_mapping=torch.tensor([slot for slot, _, _ in rows]), idx_mapping=slots,
             idx_mapping_np=slots, expanded_local_pos=torch.tensor([local for _, local, _ in rows]),
-            input_ids=torch.tensor([token for _, _, token in rows]), pos=torch.zeros(len(rows), dtype=torch.long),
+            input_ids=torch.tensor([token for _, _, token in rows]), pos=torch.tensor(positions),
             seq_lens_upper_bound_np=slots)
         return self.processor.apply(torch.zeros((len(rows), VOCAB)), ctx)
 
@@ -121,6 +129,62 @@ class TokenMaskOnCpu(MaskDirectoryCase):
         self.admit(0, [WORD], polyagent_mask_all=["han"])
         self.admit(0, [WORD, OPEN], polyagent_mask_answer=["kana"])
         self.assertEqual(self.masked(self.step([(0, [OPEN])]), HAN), [False])
+
+    # Tail rules: tokens banned while a tail is pending.
+
+    def guarded(self, slot, history, phase="all"):
+        """A request under the guard mask whose committed tokens end with `history`; the masked flags of the next
+        token for the continuation tokens 81 and 82."""
+        self.admit(slot, [WORD, *history[:1]], **{f"polyagent_mask_{phase}": ["guard"]})
+        self.commit(slot, history[1:])
+        logits = self.step([(slot, [history[-1]])])
+        return self.masked(logits, C81) + self.masked(logits, C82)
+
+    def test_no_pending_tail_bans_nothing_more(self):
+        self.assertEqual(self.guarded(0, [WORD]), [False, False])
+
+    def test_a_pending_lead_byte_bans_what_its_rule_lists(self):
+        self.assertEqual(self.guarded(0, [LEAD]), [False, True])
+
+    def test_a_token_that_ends_in_the_lead_byte_leaves_it_pending(self):
+        self.assertEqual(self.guarded(0, [WORD_LEAD]), [False, True])
+
+    def test_a_continuation_token_extends_the_pending_tail(self):
+        self.assertEqual(self.guarded(0, [LEAD, C81]), [True, True])
+
+    def test_a_tail_the_rule_does_not_name_bans_nothing_more(self):
+        self.assertEqual(self.guarded(0, [LEAD, C81, C81]), [False, False])
+
+    def test_a_token_with_a_lead_or_ascii_byte_ends_the_tail(self):
+        self.assertEqual(self.guarded(0, [LEAD, WORD]), [False, False])
+
+    def test_the_prompt_can_leave_a_tail_pending(self):
+        self.admit(0, [WORD, LEAD], polyagent_mask_all=["guard"])
+        self.assertEqual(self.masked(self.step([(0, [LEAD])]), C82), [True])
+
+    def test_each_draft_row_follows_the_drafts_before_it(self):
+        self.admit(0, [WORD], polyagent_mask_all=["guard"])
+        logits = self.step([(0, [WORD, LEAD, C81, WORD])])
+        self.assertEqual(self.masked(logits, C81), [False, False, True, False])
+
+    def test_the_tail_rule_keeps_to_the_mask_phase(self):
+        self.admit(0, [WORD, OPEN], polyagent_mask_answer=["guard"])
+        self.commit(0, [LEAD])
+        self.assertEqual(self.masked(self.step([(0, [LEAD])]), C82), [False])
+
+    def test_the_tail_rule_binds_after_the_close_marker(self):
+        self.admit(0, [WORD, OPEN], polyagent_mask_answer=["guard"])
+        logits = self.step([(0, [OPEN, CLOSE, LEAD])])
+        self.assertEqual(self.masked(logits, C82), [False, False, True])
+
+    def test_a_mask_without_a_tail_rule_leaves_rows_beside_a_guarded_one_alone(self):
+        self.admit(0, [WORD, LEAD], polyagent_mask_all=["guard"])
+        self.admit(1, [WORD, LEAD], polyagent_mask_all=["han"])
+        self.assertEqual(self.masked(self.step([(0, [LEAD]), (1, [LEAD])]), C82), [True, False])
+
+    def test_a_union_keeps_the_tail_rule_of_its_member(self):
+        self.admit(0, [WORD, LEAD], polyagent_mask_all=["han", "guard"])
+        self.assertEqual(self.masked(self.step([(0, [LEAD])]), C82), [True])
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ The SGLang adapter serves one release, v1.0.0, and has been run only with Qwen2.
 | Other grammar backends (`llguidance`, `outlines`; S3) | not tried | a launch with `--grammar-backend`, then the probe `constraint_script_grammar` |
 | `custom_logit_processor` route (S1) | not tried | executes a class deserialized from the request; needs a delivery design and leaves the network rule as the only guard (ARCHITECTURE.md section 11) |
 | Answer-phase mask | not tried | `logit_bias` has no phase; needs the in-engine route above |
+| The tail rule of `script_guard`, closing the byte path | not tried | `logit_bias` carries no state across tokens, so a banned letter can still be spelled byte by byte (ARCHITECTURE.md section 4.3); needs the in-engine route above, then the probe `token_mask_byte_path` |
 | Tool calls with `--tool-call-parser qwen`, `qwen2` family: `auto`, `none`, `required`, a named function | adopted | S10; probes `tool_calls`, `tool_choice_required`, `tool_choice_function` (round 8) |
 | `parallel_tool_calls: false` | tried, not adopted | ignored by the engine with the `qwen` parser (S11); refused by the adapter |
 | `--tool-call-parser auto` | not tried | a launch with it, then the tool probes |

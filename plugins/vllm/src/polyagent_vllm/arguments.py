@@ -10,6 +10,7 @@ from typing import Mapping
 
 DIRECTORY_VARIABLE = "POLYAGENT_MASK_DIR"
 MARKERS_FILE = "markers.json"
+TAILS_FOLDER = "tails"                                    # a mask's tail rule: tails/<mask id>.json
 ALL_KEY = "polyagent_mask_all"
 ANSWER_KEY = "polyagent_mask_answer"
 MASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -82,6 +83,14 @@ def draft_tokens(vllm_config) -> int:
 
 def read_ids(directory: Path, mask_id: str) -> list[int]:
     return [int(token) for token in json.loads((directory / f"{mask_id}.json").read_text(encoding="utf-8"))]
+
+
+def read_tails(directory: Path, mask_id: str) -> dict:
+    """The mask's tail rule (`tails`, `ends`, `continuations`), or nothing for a mask without one."""
+    path = directory / TAILS_FOLDER / f"{mask_id}.json"
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def read_markers(directory: Path) -> Markers | None:

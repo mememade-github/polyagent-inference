@@ -12,8 +12,11 @@ import uuid
 from pathlib import Path
 from typing import Callable, Mapping
 
-from ...launch.store import MARKERS_FILE
-from ..probe import (SCHEMA_FORMAT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json,
+from ...core.primitives import ArtifactRef
+from ...launch.store import MARKERS_FILE, TAILS_FOLDER, Store
+from ...models.vocabulary import read_vocabulary
+from ...techniques.quality.script_guard import banned, count_in, guarded_letters, tail_rule
+from ..probe import (GUARDED_SCRIPTS, SCHEMA_FORMAT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json,
                      guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
 from ..tool_probes import ToolProbes
 from .adapter import SERVED_MODEL_NAME, release_of
@@ -154,6 +157,58 @@ def token_mask_answer(target: ProbeTarget) -> ProbeResult:
     return ProbeResult("token_mask_answer", not in_answer and not in_direct, observation)
 
 
+# token_mask_byte_path: a banned letter spelled byte by byte through a lead byte it shares with permitted letters.
+# The grammar admits only ア and ㄱ; the mask bans every token that holds ア, so ア can only come byte by byte
+# (e3 82 a2), and e3 also starts ㄱ (e3 84 b1), which both modes below permit. The caller's logit_bias pulls toward the
+# lone bytes of ア. Under the id mask alone (the control: what the plugin applies to a mask without a tail rule) a
+# banned letter comes out; under the same mask with its tail rule none may, and ㄱ stays open, so no row is left
+# without a token. The answer with the rule must hold ㄱ, so an empty or cut-short answer does not pass. Observed on
+# 0.35.0rc1.dev499+gf07ca0633: logit_bias alone did not make the control take the path in forbid mode.
+BYTE_PATH_TEXT = "ア"
+BYTE_PATH_PERMITTED = "ㄱ"
+BYTE_PATH_GRAMMAR = f'root ::= ("{BYTE_PATH_TEXT}" | "{BYTE_PATH_PERMITTED}")+'
+BYTE_PATH_PROMPT = "Repeat exactly, with nothing else: アアアアアアアア"
+BYTE_PATH_BIAS = 100           # the largest logit_bias the engine applies (D4)
+BYTE_PATH_TOKENS = 24
+BYTE_PATH_MODES = (("forbid", GUARDED_SCRIPTS), ("allow", ("hangul", "latin", "greek")))
+
+
+def token_mask_byte_path(target: ProbeTarget) -> ProbeResult:
+    vocabulary = read_vocabulary(target.vocabulary)
+    bias = {str(vocabulary.index(bytes([byte]))): BYTE_PATH_BIAS for byte in BYTE_PATH_TEXT.encode("utf-8")}
+    runs = {mode: _byte_path_run(target, vocabulary, guarded_letters(**{mode: names}), bias)
+            for mode, names in BYTE_PATH_MODES}
+    passed = all(control > 0 and with_rule == 0 and BYTE_PATH_PERMITTED in text
+                 for control, with_rule, text in runs.values())
+    observation = "; ".join(f"{mode}: banned letters {control} without the tail rule, {with_rule} with it "
+                            f"({shown(text)})" for mode, (control, with_rule, text) in runs.items())
+    return ProbeResult("token_mask_byte_path", passed, f"bias {bias}; {observation}")
+
+
+def _byte_path_run(target: ProbeTarget, vocabulary: list[bytes], letters, bias: Mapping[str, int]):
+    """Banned letters in the answer without and with the tail rule, and the answer with it."""
+    ids = [token_id for token_id, token in enumerate(vocabulary) if banned(token, letters)]
+    extra = {"logit_bias": bias, "structured_outputs": {"grammar": BYTE_PATH_GRAMMAR}, **REASONING_OFF}
+    control = _masked_answer(target, ids, None, extra)
+    with_rule = _masked_answer(target, ids, tail_rule(vocabulary, letters), extra)
+    return count_in(control, letters.banned), count_in(with_rule, letters.banned), with_rule
+
+
+def _masked_answer(target: ProbeTarget, ids: list[int], tails: Mapping | None, extra: Mapping[str, object]) -> str:
+    key = f"{PROBE_MASK}-bytes-{uuid.uuid4().hex}"                                        # never a reused name
+    mask = ArtifactRef(key, str(Path(target.mask_folder) / f"{key}.json"))
+    paths = [Path(mask.path)]
+    paths[0].write_text(json.dumps(ids), encoding="utf-8")
+    if tails:
+        paths.append(Store.companion(mask, TAILS_FOLDER, lambda: tails))
+    try:
+        request = {"vllm_xargs": {PHASE_KEYS["all"]: [mask.key]}, **extra}
+        return _content(_chat(target, BYTE_PATH_PROMPT, request, BYTE_PATH_TOKENS))
+    finally:
+        for path in paths:
+            path.unlink()
+
+
 # reasoning_field: which response field carries the reasoning.
 
 def reasoning_field(target: ProbeTarget) -> ProbeResult:
@@ -192,6 +247,7 @@ PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
         ("constraint_json_schema", constraint_json_schema), ("constraint_script_grammar", constraint_script_grammar),
         ("constraint_phase", constraint_phase),
         ("token_mask_all", token_mask_all), ("token_mask_answer", token_mask_answer),
+        ("token_mask_byte_path", token_mask_byte_path),
         ("reasoning_field", reasoning_field), ("reasoning_budget", reasoning_budget),
         ("tool_calls", TOOLS.tool_calls), ("tool_choice_required", TOOLS.tool_choice_required),
         ("tool_choice_function", TOOLS.tool_choice_function),

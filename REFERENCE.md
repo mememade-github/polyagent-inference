@@ -176,8 +176,8 @@ without torch the tensor tests are skipped.
 cd plugins/vllm && VLLM_SOURCE=/path/to/folder-with-vllm PYTHONPATH=src:tests python3 -m unittest discover -s tests -v
 ```
 
-Inside the engine image, on CPU and offline (the image has torch, not pytest; in the image of vLLM
-`0.35.0rc1.dev499+gf07ca0633` 22 tests ran and passed, none skipped):
+Inside the engine image, on CPU and offline (the image has torch, not pytest; what ran where:
+ARCHITECTURE.md section 6):
 
 ```bash
 docker run --rm --network none --entrypoint sh -e CUDA_VISIBLE_DEVICES= -e PYTHONDONTWRITEBYTECODE=1 \

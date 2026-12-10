@@ -13,7 +13,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 ## Engines
 
 - [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, and the engine-wide launch options tried or not.
-- [engines/sglang.md](engines/sglang.md): v1.0.0 with Qwen2.5-0.5B on one GPU; mask through `logit_bias`, no grammar dialect, the mask's cost.
+- [engines/sglang.md](engines/sglang.md): v1.0.0 with Qwen2.5-0.5B on one GPU; mask through `logit_bias` (byte path open), no grammar dialect, the mask's cost.
 - [engines/llamacpp.md](engines/llamacpp.md): b13043 on CPU; what is declared (tool calls with `auto` only) and what is only documented.
 
 ## Models
@@ -23,7 +23,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Techniques
 
-- [techniques/script-guard.md](techniques/script-guard.md): the allow-list token mask for Korean answers, its measured effect, and what it does to tool-call arguments.
+- [techniques/script-guard.md](techniques/script-guard.md): the allow-list token mask for Korean answers, its measured effect, the tail rule that closes the byte-by-byte path on vLLM (leaks and cost), and what it does to tool-call arguments.
 - [techniques/reasoning-policy.md](techniques/reasoning-policy.md): reasoning budget 256 and the sweep that chose it.
 - [techniques/speculative-decoding.md](techniques/speculative-decoding.md): MTP with one draft token on a dedicated card, 12 sequences; n-gram only for copy-heavy output.
 - [techniques/kv-cache-precision.md](techniques/kv-cache-precision.md): `nvfp4` against the default and `fp8`.

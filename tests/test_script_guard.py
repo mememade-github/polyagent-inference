@@ -2,7 +2,8 @@
 import pytest
 
 from polyagent_inference.api.ops import script_count
-from polyagent_inference.techniques.quality.script_guard import (ScriptGuard, banned, gbnf_outside, guarded_letters,
+from polyagent_inference.techniques.quality.script_guard import (ScriptGuard, banned, banned_after, gbnf_outside,
+                                                                 guarded_letters, shared_tails, tail_rule,
                                                                  unfinished_tail)
 
 HAN = guarded_letters(forbid=("Han",))
@@ -140,6 +141,43 @@ def test_a_lone_four_byte_lead_stays_open_for_letters_above_u10000():
 
 def test_an_overlong_start_is_left_open():
     assert not banned(b"\xe0\x80", ALLOWED)
+
+
+# After a pending tail: the same rule, judged on the tail and the next token together.
+
+KANA = guarded_letters(forbid=("han", "hiragana", "katakana"))
+A_KATAKANA = "ア".encode("utf-8")   # e3 82 a2
+GIYEOK = "ㄱ".encode("utf-8")       # e3 84 b1: a compatibility jamo, under the lead byte kana use too
+
+
+@pytest.mark.parametrize("letters", [KANA, ALLOWED])
+def test_a_continuation_into_a_tail_only_kana_finish_is_banned(letters):
+    assert banned_after(A_KATAKANA[:1], A_KATAKANA[1:2], letters)
+
+
+def test_a_continuation_that_finishes_a_banned_letter_is_banned():
+    assert banned_after(A_KATAKANA[:2], A_KATAKANA[2:], KANA)
+
+
+@pytest.mark.parametrize("letters", [KANA, ALLOWED])
+def test_a_jamo_stays_spellable_byte_by_byte(letters):
+    assert not (banned_after(GIYEOK[:1], GIYEOK[1:2], letters) or banned_after(GIYEOK[:2], GIYEOK[2:], letters))
+
+
+def test_a_token_that_breaks_the_sequence_is_judged_by_what_it_writes():
+    assert not banned_after(A_KATAKANA[:1], b" a", KANA)
+
+
+def test_shared_tails_are_those_both_kinds_of_letter_can_finish():
+    assert {tail.hex() for tail in shared_tails(KANA)} == {"e3", "e380", "ef", "efbd", "efbe", "f0"}
+
+
+def test_the_tail_rule_lists_bans_per_tail_and_the_tokens_it_follows():
+    vocabulary = [A_KATAKANA[:1], A_KATAKANA[1:2], A_KATAKANA[2:], GIYEOK[1:2], b"a" + A_KATAKANA[:1],
+                  A_KATAKANA[1:], b"x"]
+    rule = tail_rule(vocabulary, KANA)
+    assert (rule["tails"]["e3"], rule["ends"], rule["continuations"]) == (
+        [1, 2, 5], {"e3": [0, 4]}, {"82": [1], "a2": [2], "84": [3], "82a2": [5]})     # e3 a2 starts only Han
 
 
 def test_script_names_are_read_case_insensitively():

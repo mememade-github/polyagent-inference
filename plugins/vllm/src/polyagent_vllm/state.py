@@ -5,7 +5,8 @@ from pathlib import Path
 
 import torch
 
-from .arguments import SCAN_WINDOW, MaskRequest, read_ids, read_markers
+from .arguments import SCAN_WINDOW, MaskRequest, read_ids, read_markers, read_tails
+from .tails import TailTable
 
 NO_MASK = -1
 NOT_SEEN = -1
@@ -14,13 +15,15 @@ NOT_SEEN = -1
 class MaskTable:
     """One vocabulary-wide boolean row per distinct union of mask files, built on first use.
 
-    A mask file is never rewritten with other content under a name already used, so a row is keyed on the ids.
+    A mask file is never rewritten with other content under a name already used, so a row is keyed on the ids. The
+    union's tail rules take the same row in `tails`.
     """
 
     def __init__(self, directory: Path, vocab_size: int, device: torch.device):
         self._directory = directory
         self._rows: dict[frozenset[str], int] = {}
         self.table = torch.zeros((0, vocab_size), dtype=torch.bool, device=device)
+        self.tails = TailTable(vocab_size, device)
 
     def row_of(self, mask_ids: tuple[str, ...]) -> int:
         if not mask_ids:
@@ -35,6 +38,7 @@ class MaskTable:
         ids = [token for mask_id in mask_ids for token in read_ids(self._directory, mask_id)]
         row[0, torch.tensor([token for token in ids if token < self.table.shape[1]], dtype=torch.long)] = True
         self.table = torch.cat([self.table, row.to(self.table.device)])
+        self.tails.add([read_tails(self._directory, mask_id) for mask_id in mask_ids])
         return self.table.shape[0] - 1
 
     def rows(self, indices: torch.Tensor) -> torch.Tensor:
@@ -97,9 +101,18 @@ class MaskState:
         answer = self._answer_phase(ctx, row_slots)
         banned = self._masks.rows(self._all_row[row_slots])
         banned |= self._masks.rows(self._answer_row[row_slots]) & answer.unsqueeze(1)
+        if self._masks.tails.bans_any():
+            banned[:, self._masks.tails.ids] |= self._banned_after_tails(ctx, row_slots, answer)
         vocab = banned.shape[1]
         logits[:, :vocab].masked_fill_(banned, float("-inf"))
         return logits
+
+    def _banned_after_tails(self, ctx, row_slots: torch.Tensor, answer: torch.Tensor) -> torch.Tensor:
+        """Per row, over the tail rules' ids: those that would go on to a banned letter after the pending tail."""
+        tails = self._masks.tails
+        pending = tails.pending(ctx, row_slots, self._requests.all_token_ids.gpu)
+        found = tails.banned(self._all_row[row_slots], pending)
+        return found | tails.banned(self._answer_row[row_slots], pending) & answer.unsqueeze(1)
 
     def _answer_phase(self, ctx, row_slots: torch.Tensor) -> torch.Tensor:
         """Per logits row: not inside an open reasoning block, counting this step's draft tokens."""

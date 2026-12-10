@@ -243,7 +243,8 @@ def probe(arguments: argparse.Namespace) -> int:
     serving, artifact = setup.profile.serving, setup.checkpoint()
     checkpoint = "/".join(part for part in (artifact.folder(), artifact.file) if part)
     target = ProbeTarget(arguments.engine_url.rstrip("/"), setup.profile.release, serving["context_tokens"],
-                         serving["parallel"], checkpoint, str(setup.store.derived_folder(artifact)))
+                         serving["parallel"], checkpoint, str(setup.store.derived_folder(artifact)),
+                         str(setup.store.checkpoint_path(artifact)))
     results = [check(target) for check in probes_for(setup.profile.engine).values()]
     print("\n".join(result.line() for result in results))
     return SUCCESS if all(result.passed for result in results) else FAILURE

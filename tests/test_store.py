@@ -47,6 +47,18 @@ def test_derived_ids_are_sorted_and_unique(store):
     assert json.loads(open(reference.path).read()) == [1, 3]
 
 
+def test_a_companion_file_lies_in_its_folder_beside_the_derived_file(store, tmp_path):
+    reference = store.derived("guard", ["Han"], FOLDER, lambda: [1])
+    path = store.companion(reference, "tails", lambda: {"tails": {}})
+    assert path == tmp_path / "home" / "derived" / "Tiny-Thinker" / "tails" / f"{reference.key}.json"
+
+
+def test_a_companion_file_is_written_once(store):
+    reference = store.derived("guard", ["Han"], FOLDER, lambda: [1])
+    store.companion(reference, "tails", lambda: {"first": 1})
+    assert json.loads(store.companion(reference, "tails", lambda: {"second": 2}).read_text()) == {"first": 1}
+
+
 def test_markers_are_written_as_token_ids(store):
     write_tokenizer_json(store.checkpoint_path(FOLDER), ["a", "b"], [OPEN, CLOSE])
     reference = store.markers(FOLDER, OPEN, CLOSE)

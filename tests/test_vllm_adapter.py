@@ -15,7 +15,8 @@ from polyagent_inference.core.planner import Planner
 from polyagent_inference.core.primitives import (ArtifactRef, Constraint, KVCachePrecision, Phase, Reasoning,
                                                  ReasoningBudget, Speculation, TokenBias, TokenMask, Weights)
 from polyagent_inference.core.technique import Guarantee, Realization, registry
-from polyagent_inference.engines.vllm import adapter
+from polyagent_inference.engines.probe import ProbeTarget
+from polyagent_inference.engines.vllm import adapter, probes
 from polyagent_inference.engines.vllm.adapter import VLLM, release_of, render_setting
 from thinker import HARDWARE, THINKER, thinker_profile, thinker_store
 
@@ -325,6 +326,30 @@ def test_answer_phase_guard_lowers_to_the_plugin(tmp_path):
     environment = plan(tmp_path, entry).launch.environment
     assert (environment["PYTHONPATH"], environment["POLYAGENT_MASK_DIR"]) == (
         "/polyagent/plugins/vllm/src", "/polyagent/masks")
+
+
+def test_the_guard_writes_its_tail_rule_beside_its_mask(tmp_path):
+    plan(tmp_path, {"use": "script_guard", "params": {"forbid": ["Han"], "phase": "answer"}})
+    folder = tmp_path / "home" / "derived" / "Tiny-Thinker"
+    masks = sorted(path.name for path in folder.glob("script_guard-*.json"))
+    assert sorted(path.name for path in (folder / "tails").glob("*.json")) == masks
+
+
+@pytest.mark.parametrize("guarded_answer, passed", [("ㄱㄱㄱ", True), ("", False), ("ab", False)])
+def test_the_byte_path_probe_needs_the_permitted_letter_with_the_tail_rule(tmp_path, monkeypatch, guarded_answer,
+                                                                          passed):
+    """The control spells ア byte by byte; with the tail rule only an answer holding ㄱ passes, not an empty one."""
+    vocabulary = [bytes([byte]) for byte in range(256)] + ["ア".encode(), "ㄱ".encode()]
+    monkeypatch.setattr(probes, "read_vocabulary", lambda path: vocabulary)
+
+    def chat(target, prompt, request, tokens):
+        key = request["vllm_xargs"]["polyagent_mask_all"][0]
+        with_rule = (tmp_path / "tails" / f"{key}.json").is_file()
+        return {"message": {"content": guarded_answer if with_rule else "アア"}}
+
+    monkeypatch.setattr(probes, "_chat", chat)
+    target = ProbeTarget("http://engine.invalid:1", BUILD, 64, 1, "", str(tmp_path))
+    assert probes.token_mask_byte_path(target).passed is passed
 
 
 def test_markers_are_written_for_the_plugin(tmp_path):

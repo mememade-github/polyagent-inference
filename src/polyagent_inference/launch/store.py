@@ -24,6 +24,7 @@ def default_root() -> Path:
 
 
 MARKERS_FILE = "markers.json"
+TAILS_FOLDER = "tails"          # the vLLM plugin reads a mask's tail rule from `tails/<mask key>.json`
 
 
 class Store:
@@ -91,6 +92,14 @@ class Store:
         if not path.is_file():
             _write_json(path, sorted(set(build())))
         return ArtifactRef(key=key, path=str(path))
+
+    @staticmethod
+    def companion(reference: ArtifactRef, folder: str, build: Callable[[], object]) -> Path:
+        """A file that belongs to a derived file: `<folder>/<its key>.json` beside it, written once."""
+        path = Path(reference.path).parent / folder / f"{reference.key}.json"
+        if not path.is_file():
+            _write_json(path, build())
+        return path
 
     def markers(self, artifact: ModelArtifact, open_marker: str, close_marker: str) -> ArtifactRef:
         """The token ids of the reasoning markers, written next to the checkpoint's other derived files."""
