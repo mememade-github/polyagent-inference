@@ -27,6 +27,8 @@ On 2026-12-09 unless the row gives another date. The result files are session sc
 | Tool-flag A/B, 2026-12-10 | `qwen4-rtx5090-chat` without tool calling: the round-7c tree (`0d65a7b`, identical under `src/`); with it: the last round-8 copy | the product's `plan`, `up`, `serve` and `measure`, one launch per tree, three `measure` runs each |
 | Round 8b, 2026-12-10 | the tool-calling tree after the audit fixes (the working tree; the server copy matched it in every source file by checksum) | the product's `plan`, `up`, `probe`, `serve` and a client script for gateway checks (echo loops, `strict`, `tool_choice: "none"`, and on the dedicated profile the round-8 checks again); one request sent to SGLang directly (a named function with `response_format`); no `measure` |
 | Round 8b, llama.cpp | the same tree, development host, CPU | the product's `up`, `serve` and gateway requests (echo loops) |
+| Round 9, 2026-12-10 | the `fetch` and warm-up tree (the working tree after `038d2ff`; the server copy matched it by checksum of every file under `src/` and `plugins/`). The `fetch` from nothing and step 1 ran before the warm-up code was added; the sweeps ran on the final code before the dedicated profiles' `parallel` changed (the shared profile's did not); a second `fetch` and the two changed profiles as bundled ran on the final tree | `fetch`; step 1: the product's `up`, `serve` and a client script that sends each request through the product's `Load.send` and summarises each step with its `level_report`, adding each request's start and first-token time; step 3: the product's `plan`, `up`, `probe`, `serve` and `measure` |
+| Round 9, local | the same tree, development host; the `fetch` checks repeated on the tree after its audit fixes | `fetch` of `example-sglang-chat`'s checkpoint (interrupted, rerun, corrupted files, the hub unreachable); `measure` with its warm-up against `example-chat` on llama.cpp (CPU) |
 
 ## Options
 
@@ -38,6 +40,8 @@ On 2026-12-09 unless the row gives another date. The result files are session sc
 | Korean free-text quality | not tried | no evaluation set exists in the project; would need one with a scoring rule |
 | Other Korean benchmarks | not tried | a question file in the `evaluate` format and a licence that allows the use |
 | External load tools | not tried | the product's `measure` covers the sweep and reports the gateway's check totals |
+| One warm-up wave at the highest level before the levels, reported apart as `warmup` (default; `--no-warmup`) | adopted | the slow start is the first wave after a launch, once per launch (results); one wave at the highest level was enough in every round-9 run, and keeping it in the document shows what a restarted service's first callers meet |
+| A warm-up before each level | tried, not adopted | after one wave at the highest level, no later level showed a slow first wave (step 1), so per-level waves would add time and no change |
 
 Batch-invariant mode, which would remove repeat noise: [../engines/vllm.md](../engines/vllm.md).
 
@@ -46,12 +50,21 @@ Batch-invariant mode, which would remove repeat noise: [../engines/vllm.md](../e
 - Repeat noise: two identical temperature-0 runs gave 0.554 and 0.574, with 84 of 500 letters changed (round 4); a repeat at budget 256 gave 0.722 and 0.732, McNemar p 0.59 (round 5); the dedicated profile gave 0.744 and 0.726, p 0.243 (round 6). ARCHITECTURE.md section 12 treats single-run differences below about 0.03 as noise.
 - `measure` p99 is nearest rank: over 100 to 128 requests it is the second-largest value, so one slow first token does not move it; two do.
 - Operating points of the bundled profiles: [memory-and-concurrency.md](memory-and-concurrency.md).
-- The first `measure` after a launch: in the tool-flag A/B ([memory-and-concurrency.md](memory-and-concurrency.md)), on `qwen4-rtx5090-chat` at concurrency 16 with 128 requests, the first run after each launch had a first-token p95 and p99 near 0.33 s and the two runs after it near 0.12 s, on both trees; median and throughput did not move. One launch per tree, so the spread between launches is not shown, and the cause of the slow first run is not isolated.
+- The slow start after a launch (round 9, step 1; five launches, per-request first-token times from the client script):
+
+  | Launch, order of steps | First wave after the launch | Same level later |
+  |---|---|---|
+  | shared: 16, 16, 16, 8, 1, 4, 16 (bundled prompts) | the first 16 requests 453 to 474 ms, then 66 to 79 ms | first wave 111 to 140 ms; 8, 1, 4 and the bundled 16 not slow |
+  | shared: 1, 4, 8, 16, 16, 8 | request 1: 210 ms (then 47 to 56); at 4 the first four 316 to 319 ms | 8 and 16 not slow |
+  | shared: 16, 16 (bundled prompts), 16 | 473 to 483 ms | 111 to 133 ms |
+  | MTP: 8, 8, 8, 1, 4 | 897 to 900 ms | 105 to 113 ms |
+  | dedicated: 32, 32, 16, 8, 32 | 464 to 576 ms | 104 to 219 ms |
+
+  The cost falls on the first wave only, once per launch, with prompts the engine had not seen as with the bundled ones (prefix caching does not explain it), and is larger with MTP. At the same moments each launch's log showed JIT compilation of Triton kernels during inference (four in the shared and dedicated launches, six in the MTP one; D26 lists every round-9 launch), and nothing like it afterwards; the two `_ple_conv` kernels compiled at the first batch of several requests, which is why the ascending launch paid at 1 and again at 4. That the compilation is the cause is as far as the log's timing shows. After a launch with `probe` first, the MTP profile's warm-up wave was not slow; the probes had already compiled two of the kernels, and the log showed none of the others, which is not explained.
 
 ## Open questions
 
 - The gateway's own cost per token against the engine called directly: the harness supports it (`measure --url` at the engine), no figure is recorded.
-- Whether recorded top-level first-token p99 figures were a level's first run after a launch (for example the MTP profile's at concurrency 8 and the round-5 miss at concurrency 16 in [memory-and-concurrency.md](memory-and-concurrency.md)): a sweep with a warm-up run before each level decides it.
 
 ## Sources
 

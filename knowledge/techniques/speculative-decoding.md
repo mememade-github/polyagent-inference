@@ -11,9 +11,9 @@
 
 | Option | Status | Basis |
 |---|---|---|
-| MTP, one draft token, whole card, `parallel` 8 | adopted | `qwen4-rtx5090-dedicated-mtp-chat`: fastest at concurrency 1 and 8 ([../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md)) |
+| MTP, one draft token, whole card, `parallel` 12 | adopted | `qwen4-rtx5090-dedicated-mtp-chat`: fastest at concurrency 1 and 8, within the bound up to 12; at 16 its KV cache is full and requests wait (round 9, [../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md)) |
 | MTP within the shared card's 26.0 GB | tried, not adopted | does not start: `ValueError: No available memory for the cache blocks` (D9) |
-| MTP with 32 sequences | tried, not adopted | its smaller KV cache ran only part of the 32 requests at once, the rest queued (D17) |
+| MTP with 16 or 32 sequences | tried, not adopted | its smaller KV cache ran 12 to 13 requests at once, the rest queued (D17; round 9) |
 | MTP, two draft tokens | tried, not adopted | no faster than one (D17) |
 | MTP, three draft tokens (with `index_share_for_mtp_iteration`) | not tried | a launch at 29.0 GB; then `measure` at concurrency 1 and 8 against one token |
 | n-gram, 4 tokens, 5-token window, for general chat | tried, not adopted | slower on ordinary chat, with about half the KV cache (results) |

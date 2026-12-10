@@ -50,18 +50,15 @@ def volume_holds(volume: str, image: str, checkpoint: Path, folder: str) -> bool
     return result.returncode == 0 and result.stdout.strip().startswith(expected)
 
 
-def put_in_volume(volume: str, image: str, checkpoint: Path, folder: str) -> bool:
-    """Copy the checkpoint's folder into the volume unless the volume holds it. Returns whether it copied."""
+def put_in_volume(volume: str, image: str, checkpoint: Path) -> None:
+    """Copy the checkpoint's folder into the volume."""
     docker_checked("volume", "create", volume)
-    if volume_holds(volume, image, checkpoint, folder):
-        return False
     helper = docker_checked("create", "-v", f"{volume}:/{MODELS_SOURCE}", image)
     try:
         source = checkpoint.parent if checkpoint.is_file() else checkpoint
         docker_checked("cp", str(source), f"{helper}:/{MODELS_SOURCE}/")
     finally:
         docker("rm", "-f", helper)
-    return True
 
 
 @dataclass(frozen=True)

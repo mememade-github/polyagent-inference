@@ -81,8 +81,12 @@ def placement_of(arguments: argparse.Namespace) -> docker.Placement:
 
 def fetch(arguments: argparse.Namespace) -> int:
     setup = load_setup(arguments)
-    print(setup.store.fetch(setup.checkpoint()))
+    print(setup.store.fetch(setup.checkpoint(), _progress))
     return SUCCESS
+
+
+def _progress(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
 
 
 def plan(arguments: argparse.Namespace) -> int:
@@ -181,11 +185,17 @@ def _try_identify(engine: Engine, base_url: str, deadline: float) -> str | None:
 
 
 def _place_checkpoint(setup: Setup, placement: docker.Placement) -> None:
+    """Fetch and copy the checkpoint only when the volume does not hold the local one, so a start needs no network
+    then."""
     if not docker.is_volume(placement.models):
         return
     artifact = setup.checkpoint()
-    copied = docker.put_in_volume(placement.models, setup.profile.image, setup.store.fetch(artifact), artifact.folder())
-    print(f"checkpoint {'copied into' if copied else 'already in'} volume {placement.models}", file=sys.stderr)
+    local = setup.store.checkpoint_path(artifact)
+    if local.exists() and docker.volume_holds(placement.models, setup.profile.image, local, artifact.folder()):
+        print(f"checkpoint already in volume {placement.models}", file=sys.stderr)
+        return
+    docker.put_in_volume(placement.models, setup.profile.image, setup.store.fetch(artifact, _progress))
+    print(f"checkpoint copied into volume {placement.models}", file=sys.stderr)
 
 
 def down(arguments: argparse.Namespace) -> int:
@@ -240,7 +250,9 @@ def probe(arguments: argparse.Namespace) -> int:
 
 
 def measure(arguments: argparse.Namespace) -> int:
-    """Streaming load, one concurrency level after another; one JSON document."""
+    """Streaming load, one concurrency level after another; one JSON document. Unless switched off, one wave of
+    requests at the highest level runs first and is reported on its own: an engine's first requests after its
+    launch pay for kernels it compiles then (ARCHITECTURE.md section 12)."""
     profile = load_profile(arguments.profile)
     if arguments.via_network:
         return _in_network(arguments, "measure", MEASURE, (arguments.prompts,), (arguments.out,))
@@ -249,13 +261,16 @@ def measure(arguments: argparse.Namespace) -> int:
     base_url = arguments.url.rstrip("/")
     load = Load(base_url, arguments.model or first_model(base_url), load_prompts(arguments.prompts),
                 arguments.max_tokens, request_extra(arguments.extra, arguments.without))
+    highest = max(arguments.concurrency)
+    warmup = None if arguments.no_warmup else load.level(highest, highest)
     levels = [load.level(concurrency, arguments.requests) for concurrency in arguments.concurrency]
     document = {"profile": profile.name, "url": base_url, "model": load.model, "max_tokens": load.max_tokens,
-                "without": arguments.without, "extra": arguments.extra, "levels": levels}
+                "without": arguments.without, "extra": arguments.extra, "warmup": warmup, "levels": levels}
     if arguments.slo_ttft_p99 is not None or arguments.slo_tpot_p99 is not None:
         document["slo"] = Objective(arguments.slo_ttft_p99, arguments.slo_tpot_p99).judge(levels)
     _show(document, arguments.out)
-    return FAILURE if any(level["errors"] for level in levels) else SUCCESS
+    failed = any(level["errors"] for level in levels) or bool(warmup and warmup["errors"])
+    return FAILURE if failed else SUCCESS
 
 
 def evaluate(arguments: argparse.Namespace) -> int:

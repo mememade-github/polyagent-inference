@@ -77,7 +77,10 @@ models directory, `PROFILE` a profile file or the name of a bundled example,
 ```bash
 export PYTHONPATH=src
 pai() { python3 -m polyagent_inference.cli --home STORE --models-dir MODELS "$@"; }   # bash and zsh
-pai fetch PROFILE                  # download a GGUF checkpoint; a safetensors folder must be at MODELS/<repository name>/
+pai fetch PROFILE                  # download the checkpoint into MODELS/<repository name>/ and check every file;
+                                    # run again to continue; a file that does not match is replaced in the same run;
+                                    # a folder's listing is kept, so a complete folder is checked without the network;
+                                    # a token, if needed, only from HF_TOKEN; a failure names the file and its URL
 pai plan PROFILE                   # the plan as JSON, mounts as they will be bound; on rejection the reasons, exit 1
 pai render PROFILE --network NET   # the launch as a Compose document
 pai plan example-sglang-chat       # SGLang 1.0.0; needs the tokenizer.json of MODELS/Qwen2.5-0.5B-Instruct/
@@ -90,15 +93,23 @@ pai serve PROFILE --engine-url http://ENGINE:PORT --port 8100 [--via-network NET
                                     # refuses to start when the engine reports another release
 pai down PROFILE                   # remove the engine container; exit 1 if there is none
 pai measure PROFILE --url http://127.0.0.1:8100 --concurrency 1,4,8 --requests 24 --max-tokens 512 \
-    [--without script_guard] [--slo-ttft-p99 2 --slo-tpot-p99 0.05] [--out RESULT.json] [--via-network NET]
-                                    # streaming load per level, as one JSON document; exit 1 if a request failed
+    [--without script_guard] [--slo-ttft-p99 2 --slo-tpot-p99 0.05] [--out RESULT.json] [--via-network NET] [--no-warmup]
+                                    # streaming load per level, as one JSON document; exit 1 if a request failed;
+                                    # first one wave at the highest level, reported apart as `warmup`
 pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --out RUN.jsonl [--against EARLIER.jsonl] \
     [--without script_guard] [--no-temperature]
                                     # multiple-choice accuracy; RUN.jsonl keeps id, letter and right or wrong only
 ```
 
 `--models` names a Docker volume or another host directory instead of
-`MODELS`; of a host directory only the checkpoint's folder is mounted.
+`MODELS`; of a host directory only the checkpoint's folder is mounted. With a
+volume, `up` fetches and copies the checkpoint in unless the volume holds the
+local one: a GGUF file of the same size, or a folder of that name. A folder
+copy cut short is not detected, and a folder already in the volume is not
+updated after the model's pinned revision changes; remove the volume
+(`docker volume rm`) to receive the new or complete files. Files the pinned revision no
+longer lists stay in the models folder and are copied with it. No run has yet
+used a token against a gated repository.
 `--url` of `measure` and `evaluate` is the gateway or an engine; through the
 gateway the result also carries the totals of its output checks. In a helper
 (`--via-network`) they see, at their host paths, only this package's source
@@ -124,13 +135,13 @@ names a non-internal network; then it is published on the host at
 running requests; the operating point is the highest concurrency at which a
 `measure` sweep still meets your latency bound. With first token p99 1 s and
 50 ms per output token, each bundled profile met the bound up to its own
-`parallel`; the measured figures are in
+`parallel`; the measured figures, and what was seen above each `parallel`, are in
 [knowledge/operations/memory-and-concurrency.md](knowledge/operations/memory-and-concurrency.md).
 `qwen4-rtx5090-chat` leaves the card's other services room (26.0 of 31.8 GB,
-16 sequences). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 32
+16 sequences). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 48
 sequences) and gives the most throughput under load.
-`qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 8 sequences) is the fastest
-for one request at a time; above 8 requests queue. All three cap reasoning at
+`qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 12 sequences) is the fastest
+for one request at a time; above 12 requests queue. All three cap reasoning at
 256 tokens ([knowledge/techniques/reasoning-policy.md](knowledge/techniques/reasoning-policy.md)), and mask letters other than Hangul, Latin and Greek in the answer. All three launch vLLM with its `qwen4` tool-call parser
 (`--enable-auto-tool-choice --tool-call-parser qwen4`), so `tools` are accepted;
 `GET /polyagent/plan` lists, under `caller_fields.tools`, the tool choices

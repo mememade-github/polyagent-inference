@@ -1,4 +1,6 @@
 """The `up` command refuses an engine that reports another release than the profile declares (Docker stubbed)."""
+import subprocess
+
 import pytest
 
 from polyagent_inference import cli
@@ -70,6 +72,36 @@ def test_release_mismatch_message_names_both_releases(tmp_path, docker_calls, mo
 def test_matching_release_keeps_the_container(tmp_path, docker_calls, monkeypatch):
     up(tmp_path, "b13043", monkeypatch)
     assert docker_calls == [("start", CONTAINER)]
+
+
+@pytest.fixture
+def volume(docker_calls, monkeypatch):
+    """A models volume; `fetch` and the copy are recorded with the other Docker actions."""
+    monkeypatch.setattr(cli.docker, "put_in_volume", lambda volume, image, checkpoint: docker_calls.append(("copy",)))
+    monkeypatch.setattr(Store, "fetch", lambda self, artifact, report: docker_calls.append(("fetch",)))
+    return docker_calls
+
+
+def up_with_volume(tmp_path, size_in_volume: int, monkeypatch) -> None:
+    """`up` with a volume whose `stat` of the GGUF file reports the given size."""
+    stat = subprocess.CompletedProcess([], 0, f"regular file {size_in_volume}\n", "")
+    monkeypatch.setattr(cli.docker, "docker", lambda *arguments: stat)
+    monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: "b13043")
+    cli.main(["--home", str(tmp_path), "up", PROFILE, "--models", "models-volume"])
+
+
+def local_size(tmp_path) -> int:
+    return Store(tmp_path).checkpoint_path(load_model(load_profile(PROFILE).model).artifacts[0]).stat().st_size
+
+
+def test_a_volume_that_holds_the_local_checkpoint_is_used_without_fetching(tmp_path, volume, monkeypatch):
+    up_with_volume(tmp_path, local_size(tmp_path), monkeypatch)
+    assert volume == [("start", CONTAINER)]
+
+
+def test_a_volume_file_of_another_size_gets_the_checkpoint_fetched_and_copied(tmp_path, volume, monkeypatch):
+    up_with_volume(tmp_path, local_size(tmp_path) - 1, monkeypatch)
+    assert volume == [("fetch",), ("copy",), ("start", CONTAINER)]
 
 
 def test_undeclared_release_in_the_profile_is_refused(tmp_path, capsys):

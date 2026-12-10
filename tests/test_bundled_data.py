@@ -50,7 +50,7 @@ def setting(arguments: list[str], flag: str) -> str:
 
 
 @pytest.mark.parametrize("profile, sequences, utilization", [
-    (PROFILE, "16", "0.818"), (DEDICATED, "32", "0.925"), (DEDICATED_MTP, "8", "0.912")])
+    (PROFILE, "16", "0.818"), (DEDICATED, "48", "0.925"), (DEDICATED_MTP, "12", "0.912")])
 def test_each_qwen4_profile_launches_its_sequences_and_memory(profile, sequences, utilization, tmp_path, capsys):
     arguments = plan_of(profile, tmp_path, capsys)[1]["launch"]["arguments"]
     assert (setting(arguments, "--max-num-seqs"), setting(arguments, "--gpu-memory-utilization")) == (

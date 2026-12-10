@@ -62,6 +62,9 @@ MEASURE = (
     Option("--concurrency", {"type": concurrency_levels, "default": (1,),
                              "help": "comma-separated concurrency levels, run one after another (default: 1)"}),
     Option("--requests", {"type": int, "default": 24, "help": "requests per level (default: %(default)s)"}),
+    Option("--no-warmup", {"action": "store_true",
+                           "help": "measure from the first request; by default one wave at the highest level runs "
+                                   "first and is reported apart as `warmup`"}),
     Option("--max-tokens", {"type": int, "default": 512, "help": "(default: %(default)s)"}),
     Option("--prompts", {"type": Path, "help": "JSON list of prompt texts (default: the bundled Korean set)"}),
     Option("--slo-ttft-p99", {"type": float, "metavar": "SECONDS", "help": "objective on time to first token"}),

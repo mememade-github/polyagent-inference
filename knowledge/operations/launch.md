@@ -12,6 +12,7 @@
 
 | Option | Status | Basis |
 |---|---|---|
+| `fetch` brings the checkpoint: a GGUF file, or every file of a safetensors repository at its pinned commit, each checked against the hub's listing, resumable, a token only from `HF_TOKEN` (ARCHITECTURE.md section 6) | adopted | round 9: Qwen4 from nothing on the server and Qwen2.5 on the development host; the first engine start needs no hand-placed folder ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md), [../models/qwen2.5-0.5b-instruct.md](../models/qwen2.5-0.5b-instruct.md)) |
 | Engine on an internal network, commands through a helper (`--check-in-network`, `--via-network`) | adopted | keeps the engine port away from anyone but the gateway; ran in every server round |
 | Engine published on loopback when the gateway runs on the host | adopted | ARCHITECTURE.md section 6 |
 | A Compose document (`render`) for sites with their own tooling | adopted | ARCHITECTURE.md section 6; not started from that form in a recorded run |
@@ -28,4 +29,4 @@
 ## Sources
 
 - REFERENCE.md; ARCHITECTURE.md sections 4.4, 6, 11, 13 (D7, D9); `src/polyagent_inference/api/server.py`.
-- Rounds 5 to 7c and the earlier runs of [measurement.md](measurement.md).
+- Rounds 5 to 7c, round 9 and the earlier runs of [measurement.md](measurement.md).

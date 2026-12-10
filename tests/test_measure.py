@@ -57,6 +57,20 @@ def test_each_level_has_every_field(server, engine_streams, capsys):
     assert all(set(level) == LEVEL_FIELDS for level in levels)
 
 
+def test_the_warmup_is_one_wave_at_the_highest_level(server, engine_streams, capsys):
+    warmup = measured(server, capsys, "--concurrency", "1,2")["warmup"]
+    assert (warmup["concurrency"], warmup["requests"]) == (2, 2)
+
+
+def test_the_warmup_adds_its_requests_to_the_levels(server, engine_streams, capsys):
+    measured(server, capsys, "--concurrency", "1,2")
+    assert len(engine_streams) == 2 + 2 + 2
+
+
+def test_no_warmup_sends_only_the_levels(server, engine_streams, capsys):
+    assert (measured(server, capsys, "--no-warmup")["warmup"], len(engine_streams)) == (None, 2)
+
+
 def test_model_defaults_to_the_first_the_gateway_lists(server, engine_streams, capsys):
     assert measured(server, capsys)["model"] == "tiny-chat"
 
@@ -396,7 +410,8 @@ def test_a_missing_out_folder_is_an_error_before_the_helper_runs(helper_runs, qu
 GIVEN = {
     "measure": (MEASURE, ["--url", "http://g:1", "--model", "m", "--extra", '{"a": {"b": 1}}', "--without", "x",
                           "--out", "/r/o.json", "--concurrency", "1,4", "--requests", "8", "--max-tokens", "9",
-                          "--prompts", "/r/p.json", "--slo-ttft-p99", "0.5", "--slo-tpot-p99", "0.05"]),
+                          "--prompts", "/r/p.json", "--slo-ttft-p99", "0.5", "--slo-tpot-p99", "0.05",
+                          "--no-warmup"]),
     "evaluate": (EVALUATE, ["--url", "http://g:1", "--model", "m", "--extra", "{}", "--without", "x",
                             "--out", "/r/o.jsonl", "--questions", "/r/q.jsonl", "--concurrency", "3",
                             "--temperature", "0.5", "--no-temperature", "--max-tokens", "9",

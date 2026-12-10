@@ -18,21 +18,21 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Models
 
-- [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md): the served model and checkpoint, how its weights arrive, checkpoint and sampling options.
+- [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md): the served model and checkpoint, its `fetch` from nothing (checked file by file), checkpoint and sampling options.
 - [models/qwen2.5-0.5b-instruct.md](models/qwen2.5-0.5b-instruct.md): the small reference model for llama.cpp and SGLang.
 
 ## Techniques
 
 - [techniques/script-guard.md](techniques/script-guard.md): the allow-list token mask for Korean answers, its measured effect, and what it does to tool-call arguments.
 - [techniques/reasoning-policy.md](techniques/reasoning-policy.md): reasoning budget 256 and the sweep that chose it.
-- [techniques/speculative-decoding.md](techniques/speculative-decoding.md): MTP with one draft token on a dedicated card; n-gram only for copy-heavy output.
+- [techniques/speculative-decoding.md](techniques/speculative-decoding.md): MTP with one draft token on a dedicated card, 12 sequences; n-gram only for copy-heavy output.
 - [techniques/kv-cache-precision.md](techniques/kv-cache-precision.md): `nvfp4` against the default and `fp8`.
 
 ## Operations
 
-- [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md): the three bundled Qwen4 profiles, their measured figures, GPU budget rules and KV cache per request.
-- [operations/launch.md](operations/launch.md): `up`, the helper on the engine's network, release checks, launch faults fixed.
-- [operations/measurement.md](operations/measurement.md): `measure` and `evaluate` method, the latency bound, repeat noise, and the table of runs every page cites.
+- [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md): the three bundled Qwen4 profiles, their `parallel` and warmed figures, what limits each above its `parallel`, GPU budget rules.
+- [operations/launch.md](operations/launch.md): `fetch`, `up`, the helper on the engine's network, release checks, launch faults fixed.
+- [operations/measurement.md](operations/measurement.md): `measure` (with its warm-up wave) and `evaluate` method, the slow first wave after a launch, the latency bound, repeat noise, and the table of runs every page cites.
 
 ## Knowledge kept elsewhere
 
