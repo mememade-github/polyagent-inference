@@ -6,7 +6,7 @@ from typing import Collection, Mapping, Sequence
 
 from ..models.spec import ModelArtifact, ModelSpec, Trait
 from .engine import Capability, LaunchSpec, Lowering, Unsupported
-from .primitives import Phase, Primitive, has_phase
+from .primitives import ImageInput, Phase, Primitive, has_phase
 from .technique import Guarantee, Policy, Realization, Technique
 
 
@@ -86,6 +86,7 @@ class Plan:
     caller_fields: Mapping[str, tuple[Capability, ...] | Unsupported]
     drops: tuple[str, ...]
     notes: tuple[str, ...]
+    image_input: ImageInput | None = None                    # None: the launch takes text only
 
 
 def reasons_model(model: ModelSpec) -> bool:

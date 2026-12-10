@@ -22,6 +22,33 @@ def json_object(text: str) -> dict:
     return value
 
 
+def request_fields(text: str) -> dict:
+    """A JSON object of request fields with at most one choice: both commands read one answer per request."""
+    fields = json_object(text)
+    choices = fields.get("n", 1)
+    if type(choices) is not int or choices != 1:
+        raise argparse.ArgumentTypeError(f"n {json.dumps(choices)} is refused: measure and evaluate count and grade "
+                                         "one choice per request, so n must be 1")
+    return fields
+
+
+@dataclass(frozen=True)
+class ImageSize:
+    width: int
+    height: int
+
+    def __str__(self) -> str:
+        return f"{self.width}x{self.height}"
+
+
+def image_size(text: str) -> ImageSize:
+    """`WIDTHxHEIGHT`, each a whole number of at least 1."""
+    parts = text.split("x")
+    if len(parts) != 2 or not all(part.isdigit() and int(part) >= 1 for part in parts):
+        raise argparse.ArgumentTypeError("an image size is WIDTHxHEIGHT, for example 1024x1024")
+    return ImageSize(int(parts[0]), int(parts[1]))
+
+
 @dataclass(frozen=True)
 class Option:
     flag: str
@@ -53,7 +80,8 @@ def _text(value: object) -> str:
 TARGET = (
     Option("--url", {"required": True, "help": "base URL of the gateway or the engine"}),
     Option("--model", {"help": "model name (default: the first that GET /v1/models lists)"}),
-    Option("--extra", {"type": json_object, "default": {}, "help": "JSON object merged into each request"}),
+    Option("--extra", {"type": request_fields, "default": {},
+                       "help": "JSON object merged into each request; n, if given, must be 1"}),
     Option("--without", {"metavar": "TECHNIQUE", "help": "switch this technique off in each request"}),
     Option("--out", {"type": Path, "help": "also write the result to this file"}),
 )
@@ -67,6 +95,9 @@ MEASURE = (
                                    "first and is reported apart as `warmup`"}),
     Option("--max-tokens", {"type": int, "default": 512, "help": "(default: %(default)s)"}),
     Option("--prompts", {"type": Path, "help": "JSON list of prompt texts (default: the bundled Korean set)"}),
+    Option("--image", {"type": image_size, "metavar": "WIDTHxHEIGHT",
+                       "help": "attach a generated solid-colour PNG of this size, of a new colour, to each request "
+                               "(default: none)"}),
     Option("--slo-ttft-p99", {"type": float, "metavar": "SECONDS", "help": "objective on time to first token"}),
     Option("--slo-tpot-p99", {"type": float, "metavar": "SECONDS", "help": "objective on time per output token"}),
 )

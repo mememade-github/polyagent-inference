@@ -8,6 +8,7 @@ from typing import Callable, Mapping
 
 from ..probe import (SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json, guarded,
                      matches_schema, post_json, shown)
+from ..output_probes import OutputProbes
 from ..tool_probes import ToolProbes
 from .adapter import SERVED_MODEL_NAME
 from .v1_0_0 import MASK_BIAS
@@ -79,6 +80,8 @@ def constraint_json_schema(target: ProbeTarget) -> ProbeResult:
 
 # tool_calls, tool_choice_required, tool_choice_function, tools_with_response_format: see `tool_probes.py`.
 TOOLS = ToolProbes(SERVED_MODEL_NAME)
+# logprobs, choices: see `output_probes.py`.
+OUTPUT = OutputProbes(SERVED_MODEL_NAME)
 
 PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
     name: guarded(name, check) for name, check in (
@@ -86,5 +89,6 @@ PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
         ("constraint_json_schema", constraint_json_schema),
         ("tool_calls", TOOLS.tool_calls), ("tool_choice_required", TOOLS.tool_choice_required),
         ("tool_choice_function", TOOLS.tool_choice_function),
-        ("tools_with_response_format", TOOLS.tools_with_response_format))
+        ("tools_with_response_format", TOOLS.tools_with_response_format),
+        ("logprobs", OUTPUT.logprobs), ("choices", OUTPUT.choices))
 }

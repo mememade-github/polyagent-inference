@@ -5,10 +5,13 @@ import json
 from dataclasses import dataclass
 from typing import Callable
 
+from ..core.primitives import ImageInput
 from ..http import OK_STATUS, request_json
 from ..techniques.quality.script_guard import count_in, gbnf_outside, guarded_letters
 
 PROBE_TIMEOUT_SECONDS = 300
+CHAT_PATH = "/v1/chat/completions"
+REFUSED_STATUS = 400
 SHOWN_CHARACTERS = 60
 SCHEMA_KEYS = ("name", "count")
 SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
@@ -31,6 +34,7 @@ class ProbeTarget:
     checkpoint: str            # the checkpoint's path below the models mount: "<folder>" or "<folder>/<file>"
     mask_folder: str           # host folder of the checkpoint's derived files, mounted into an engine that reads masks
     vocabulary: str = ""       # host path the checkpoint's vocabulary is read from, for probes that derive a mask
+    images: ImageInput | None = None    # the profile's image input; None: a text-only launch
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,11 @@ def post_json(target: ProbeTarget, path: str, body: dict) -> dict:
 
 def shown(text: str) -> str:
     return json.dumps(text[:SHOWN_CHARACTERS], ensure_ascii=False)
+
+
+def refused_for(status: int, answer: object, reason: str) -> bool:
+    """The engine refused the request (HTTP 400) and its answer gives `reason`, not some other refusal."""
+    return status == REFUSED_STATUS and reason in str(answer)
 
 
 def guarded(name: str, check: Callable[[ProbeTarget], ProbeResult]) -> Callable[[ProbeTarget], ProbeResult]:

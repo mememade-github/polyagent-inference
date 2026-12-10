@@ -10,6 +10,8 @@ from typing import Mapping
 
 DATA_DIR = Path(__file__).parent / "data"
 REPOSITORY_PART = re.compile(r"[A-Za-z0-9._-]+")   # the characters the hub allows in an owner or a repository name
+TEXT_ONLY: frozenset[str] = frozenset()
+IMAGE = "image"                  # the input a model declares when its checkpoint takes images
 
 
 class Trait(str, Enum):
@@ -48,6 +50,7 @@ class ModelSpec:
     traits: frozenset[Trait]
     reasoning: ReasoningSpec | None
     sampling: Mapping[str, Mapping[str, object]]   # presets the publisher recommends, by task
+    inputs: frozenset[str] = TEXT_ONLY             # what the checkpoint takes besides text: "image"
 
     def artifact(self, artifact_id: str) -> ModelArtifact | None:
         return next((artifact for artifact in self.artifacts if artifact.id == artifact_id), None)
@@ -62,6 +65,7 @@ def model_from_dict(data: Mapping[str, object]) -> ModelSpec:
         traits=frozenset(Trait(trait) for trait in data.get("traits", ())),
         reasoning=ReasoningSpec(**reasoning) if reasoning else None,
         sampling=data.get("sampling", {}),
+        inputs=frozenset(data.get("inputs", ())),
     )
 
 

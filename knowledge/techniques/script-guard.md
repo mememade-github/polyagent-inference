@@ -72,9 +72,10 @@ The tail rule on the bundled profiles, round 13 ([../operations/measurement.md](
 | MTP, 1 / 8 / 12 | 273, 273 / 1,200, 1,202 / 1,574, 1,558 | 269, 268 / 1,192, 1,194 / 1,553, 1,558 | +0.06 ms at 1; +0.03 ms at 8 and 12 |
 
   Throughput is 0.6 to 1.6 % (means of the two runs) lower. Except at MTP 12, the gap is larger than the spread within one launch; how much launches differ from each other was not measured. First-token p99 was at most 6 ms above round 9's higher run at any level (MTP at 1: 64 and 60 against 58 and 58 ms).
+- With an image, round 14 (`qwen4-rtx5090-dedicated-vision-chat` as bundled, 40 sequences): 200 requests at concurrency 40 through the gateway, each a new 256×256 image and one of round 11's prompts inviting Japanese or Chinese, 512 tokens: 0 banned letters by `script_count` over the full text and by the gateway's check, 0 errors, 113 ended at the length limit; the probe `token_mask_byte_path` passed on that launch.
 - Not observed: a join across a special token in a live answer (D33); individual draft rows (D32); more than one choice per request under MTP.
 
 ## Sources
 
 - ARCHITECTURE.md sections 4.3, 5, 6, 7, 10, 12, 13 (D4, D31 to D34).
-- Rounds 4, 6, 8, 9, 11 and 13 of [../operations/measurement.md](../operations/measurement.md).
+- Rounds 4, 6, 8, 9, 11, 13 and 14 of [../operations/measurement.md](../operations/measurement.md).

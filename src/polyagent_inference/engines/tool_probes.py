@@ -19,11 +19,10 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from ..http import OK_STATUS, request_json
-from .probe import PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, ProbeError, ProbeResult, ProbeTarget, matches_schema, shown
+from .probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, REFUSED_STATUS, SCHEMA_FORMAT, ProbeError, ProbeResult,
+                    ProbeTarget, matches_schema, shown)
 
-CHAT_PATH = "/v1/chat/completions"
 TOOL_TOKENS = 1024
-REFUSED_STATUS = 400
 WEATHER = {"type": "function", "function": {
     "name": "get_weather", "description": "Get the current weather for a city.",
     "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "City name"},

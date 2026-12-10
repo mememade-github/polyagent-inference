@@ -9,8 +9,10 @@ field below but `stop`, which rests on S9.
 from __future__ import annotations
 
 from ...core.engine import Capability, Evidence, Incompatible
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
+from ...core.primitives import (Capacity, Choices, Constraint, LogProbs, Sampling, TokenBias, TokenMask, ToolCalls,
+                                Weights)
 from ...core.technique import Guarantee
+from ..common import AFTER_MASK
 
 RELEASE = "1.0.0"
 PROTOCOL = "python/sglang/srt/entrypoints/openai/protocol.py"
@@ -55,6 +57,9 @@ CAPABILITIES = (
     Capability(Sampling, "request fields", {"fields": tuple(SAMPLING)}, Evidence.doc(PROTOCOL)),
     Capability(ToolCalls, "--tool-call-parser", TOOL_LIMITS, Evidence.probe("tool_calls"),
                families=frozenset({"qwen2"}), settings=TOOL_PARSER),
+    # A token masked through `logit_bias` does not appear among the alternatives (S15).
+    Capability(LogProbs, "logprobs", {"taken": AFTER_MASK}, Evidence.probe("logprobs")),
+    Capability(Choices, "n", {}, Evidence.probe("choices")),
 )
 # Tools with a constraint (S12).
 INCOMPATIBLE = (

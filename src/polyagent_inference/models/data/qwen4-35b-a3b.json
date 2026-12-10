@@ -1,6 +1,9 @@
 {
   "name": "qwen4-35b-a3b",
   "family": "qwen4",
+  "inputs": [
+    "image"
+  ],
   "traits": [
     "reasoning_markers",
     "mtp_head"

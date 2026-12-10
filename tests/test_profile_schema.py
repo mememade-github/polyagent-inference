@@ -42,3 +42,12 @@ def test_amounts_are_finite():
 
 def test_a_huge_whole_number_is_an_amount():
     assert profile_with({"memory_gb": 2 ** 1024}).hardware["memory_gb"] == 2 ** 1024
+
+
+def test_a_name_whose_container_name_exceeds_a_host_name_label_is_refused():
+    with pytest.raises(ValueError, match=r"has 64 characters; a host name label takes at most 63"):
+        profile_from_dict({**BASE, "name": "n" * 44})
+
+
+def test_a_name_whose_container_name_fits_a_host_name_label_is_kept():
+    assert profile_from_dict({**BASE, "name": "n" * 43}).container_name() == "polyagent-inference-" + "n" * 43

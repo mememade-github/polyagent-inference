@@ -411,7 +411,7 @@ GIVEN = {
     "measure": (MEASURE, ["--url", "http://g:1", "--model", "m", "--extra", '{"a": {"b": 1}}', "--without", "x",
                           "--out", "/r/o.json", "--concurrency", "1,4", "--requests", "8", "--max-tokens", "9",
                           "--prompts", "/r/p.json", "--slo-ttft-p99", "0.5", "--slo-tpot-p99", "0.05",
-                          "--no-warmup"]),
+                          "--no-warmup", "--image", "64x32"]),
     "evaluate": (EVALUATE, ["--url", "http://g:1", "--model", "m", "--extra", "{}", "--without", "x",
                             "--out", "/r/o.jsonl", "--questions", "/r/q.jsonl", "--concurrency", "3",
                             "--temperature", "0.5", "--no-temperature", "--max-tokens", "9",
@@ -431,3 +431,23 @@ def test_every_option_survives_the_way_to_the_helper(command):
 def test_the_round_trip_covers_every_option(command):
     options, argv = GIVEN[command]
     assert {option.flag for option in options} <= set(argv)
+
+
+@pytest.fixture
+def sent_requests(monkeypatch):
+    bodies = []
+    monkeypatch.setattr(load, "streamed_answer", lambda url, body: bodies.append(body))
+    return bodies
+
+
+@pytest.mark.parametrize("command, more", [("measure", []), ("evaluate", ["--questions", "/absent.jsonl"])])
+@pytest.mark.parametrize("extra", ['{"n": 2}', '{"n": 0}', '{"n": true}', '{"n": 1.0}'])
+def test_more_than_one_choice_is_refused_before_any_request(command, more, extra, sent_requests, capsys):
+    with pytest.raises(SystemExit) as caught:
+        cli.main([command, "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--extra", extra, *more])
+    assert (caught.value.code != 0, "n must be 1" in capsys.readouterr().err, sent_requests) == (True, True, [])
+
+
+def test_one_choice_given_explicitly_is_kept():
+    parser = add_options(argparse.ArgumentParser(), MEASURE)
+    assert parser.parse_args(["--url", "http://g:1", "--extra", '{"n": 1}']).extra == {"n": 1}

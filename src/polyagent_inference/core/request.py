@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from .engine import Engine, Lowering, Unsupported
 from .plan import Candidate, Plan, RequestRejected, normalize_phase
-from .primitives import SAMPLING_FIELDS, Primitive, Sampling
+from .primitives import SAMPLING_FIELDS, Primitive, Sampling, TokenMask
 from .technique import Guarantee, Policy, Realization
 
 
@@ -33,6 +33,11 @@ class Part:
             return {**entry, "sent": False}
         return {**entry, "via": self.lowering.capability.via}
 
+    def mask_order(self) -> dict:
+        """Where the mechanism reads relative to a token mask (`taken`, as `logprobs` declares it), when it says."""
+        limits = self.lowering.capability.limits
+        return {"taken": limits["taken"]} if "taken" in limits else {}
+
 
 @dataclass
 class Resolution:
@@ -58,13 +63,21 @@ class RequestState:
         self.resolution = Resolution()
         self._taken: set[str] = set()
         self._origin: dict[str, tuple[object, str]] = {}
+        self._callers: list[tuple[str, Part]] = []
 
     def taken_slots(self) -> frozenset[str]:
         return frozenset(self._taken)
 
     def add_caller(self, name: str, part: Part) -> None:
-        self.resolution.caller.append(part.caller_entry(name))
+        self._callers.append((name, part))
         self._own(part, "caller")
+
+    def report_callers(self) -> None:
+        """One entry per caller field; with a token mask in the request, each also says where its mechanism reads
+        relative to the mask, when the mechanism declares it."""
+        masked = any(isinstance(part.primitive, TokenMask) for part in self.resolution.parts)
+        self.resolution.caller = [{**part.caller_entry(name), **(part.mask_order() if masked else {})}
+                                  for name, part in self._callers]
 
     def add_technique(self, entry: dict, parts: list[Part], gateway) -> None:
         self.resolution.gateway.extend(gateway)
@@ -120,6 +133,7 @@ class RequestResolver:
             self._apply[self.plan.uses[name].policy](state, name, switched_off)
         self._check_combinations(state)
         state.report_sampling()
+        state.report_callers()
         return state.resolution
 
     # 1. The caller's fields become primitives and claim their slots.

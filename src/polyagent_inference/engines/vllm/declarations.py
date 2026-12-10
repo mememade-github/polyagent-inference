@@ -10,9 +10,10 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
 from ...core.engine import Capability, Evidence
-from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Reasoning, ReasoningBudget, Sampling,
-                                Speculation, TokenBias, TokenMask, ToolCalls, Weights)
+from ...core.primitives import (Capacity, Choices, Constraint, ImageInput, KVCachePrecision, LogProbs, Reasoning,
+                                ReasoningBudget, Sampling, Speculation, TokenBias, TokenMask, ToolCalls, Weights)
 from ...core.technique import Guarantee
+from ...models.spec import IMAGE
 from .families import Family
 from .plugin import plugin_settings
 
@@ -34,6 +35,7 @@ class ReleaseData:
     reasoning_efforts: tuple[str, ...]
     sampling_fields: tuple[str, ...]
     request_limits: Mapping[str, int]           # engine request field -> most entries the engine takes
+    logprobs_taken: str                         # where the returned log-probabilities are read, relative to a mask
     grammar_dialects: tuple[str, ...] = ()      # dialects `structured_outputs.grammar` is known to accept
     tool_limits: Mapping[str, object] = field(default_factory=dict)   # tool choices and parallel-call values honoured
     tool_flags: Mapping[str, str] = field(default_factory=dict)       # "auto_tool_choice", "tool_call_parser" flags
@@ -74,6 +76,15 @@ def _tool_call_declaration(data: ReleaseData, family: str, parser: str) -> Capab
                       families=frozenset({family}), settings=settings, variant=family)
 
 
+def _image_input(data: ReleaseData) -> tuple[Capability, ...]:
+    """Declared for the families whose checkpoints take images, through the two launch options that bound them."""
+    families = frozenset(name for name, family in data.families.items() if IMAGE in family.modalities)
+    if not families:
+        return ()
+    evidence = data.evidence("image_input", "config/multimodal.py")
+    return (Capability(ImageInput, "--limit-mm-per-prompt, --mm-processor-kwargs", {}, evidence, families=families),)
+
+
 def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
     source, families = data.source, data.families
     declared = frozenset(families)
@@ -102,4 +113,8 @@ def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
         Capability(ReasoningBudget, "thinking_token_budget", {},
                    data.evidence("reasoning_budget", "sampling_params.py"), None, reasoning),
         *_tool_calls(data),
+        *_image_input(data),
+        Capability(LogProbs, "logprobs", {"taken": data.logprobs_taken},
+                   data.evidence("logprobs", "entrypoints/openai/chat_completion/protocol.py")),
+        Capability(Choices, "n", {}, data.evidence("choices", "entrypoints/openai/chat_completion/protocol.py")),
     )

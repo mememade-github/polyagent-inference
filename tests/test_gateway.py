@@ -198,8 +198,11 @@ def test_text_parts_are_joined(gateway, sent):
     assert sent[0]["messages"] == [{"role": "user", "content": "a\nb"}]
 
 
-def test_other_content_parts_are_rejected(gateway, sent):
-    reply = post(gateway, {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {}}]}]})
+@pytest.mark.parametrize("part", [{"type": "input_audio", "input_audio": {"data": "", "format": "wav"}},
+                                  {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AA"}},
+                                  {"type": "file", "file": {"file_data": "AA"}}])
+def test_other_content_parts_are_rejected(gateway, sent, part):
+    reply = post(gateway, {"messages": [{"role": "user", "content": [part]}]})
     assert reply.body["error"]["param"] == "messages[0].content[0]"
 
 

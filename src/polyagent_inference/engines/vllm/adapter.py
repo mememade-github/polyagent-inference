@@ -10,12 +10,13 @@ from typing import Callable, Mapping, Sequence
 from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering, Mount,
                             Wanted, merged_mounts, merged_settings, split_settings)
 from ...core.plan import RequestRejected, reasons_model
-from ...core.primitives import (Capacity, Constraint, KVCachePrecision, Phase, Reasoning, ReasoningBudget, Sampling,
-                                Speculation, TokenBias, TokenMask, ToolCalls, Weights)
+from ...core.primitives import (Capacity, Choices, Constraint, ImageInput, KVCachePrecision, LogProbs, Phase, Reasoning,
+                                ReasoningBudget, Sampling, Speculation, TokenBias, TokenMask, ToolCalls, Weights)
 from ...http import get_object
-from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
-                      fields_problem, formats_problem, request_lowering, standard_answer, tool_calls_lowering,
-                      tool_calls_problem)
+from ...models.spec import IMAGE
+from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, choices_lowering,
+                      constraint_problem, fields_problem, formats_problem, logprobs_lowering, request_lowering,
+                      standard_answer, tool_calls_lowering, tool_calls_problem)
 from .families import Family
 from .plugin import PHASE_KEYS, plugin_mounts
 from .releases import declared_releases
@@ -149,6 +150,14 @@ def _lower_reasoning_budget(capability: Capability, primitive: ReasoningBudget, 
     return request_lowering(capability, {target.declarations.REASONING_BUDGET: primitive.tokens})
 
 
+def _lower_image_input(capability: Capability, primitive: ImageInput, target: Target) -> Lowering:
+    """Images up to the profile's count, the family's other modalities closed, and the pixel cap of each image."""
+    counts = {**dict.fromkeys(target.family.modalities, 0), IMAGE: primitive.per_prompt}
+    settings = {target.flag("limit_mm_per_prompt"): json.dumps(counts),
+                target.flag("mm_processor_kwargs"): json.dumps({"max_pixels": primitive.max_pixels})}
+    return Lowering(capability, LaunchPatch(settings))
+
+
 CONSTRAINT_FIELDS = {**JSON_FORMAT_FIELDS, "grammar": lambda grammar: {"structured_outputs": {"grammar": grammar}}}
 LOWERINGS: Mapping[type, Callable] = {
     Weights: _lower_weights, Capacity: _lower_capacity, KVCachePrecision: _lower_kv_cache,
@@ -156,6 +165,9 @@ LOWERINGS: Mapping[type, Callable] = {
     Constraint: _lower_constraint, Sampling: _lower_sampling, Reasoning: _lower_reasoning,
     ReasoningBudget: _lower_reasoning_budget,
     ToolCalls: lambda capability, primitive, target: tool_calls_lowering(capability, primitive),
+    ImageInput: _lower_image_input,
+    LogProbs: lambda capability, primitive, target: logprobs_lowering(capability, primitive),
+    Choices: lambda capability, primitive, target: choices_lowering(capability, primitive),
 }
 
 
@@ -179,6 +191,13 @@ def gpu_budget(hardware: Mapping[str, object], declarations: ModuleType) -> dict
         return {}
     utilization = round(budget / total, UTILIZATION_DIGITS)
     return {**declarations.FIXED_KV_CACHE, declarations.FLAGS["gpu_memory_utilization"]: utilization}
+
+
+def text_only(family: Family, lowerings: Sequence[Lowering]) -> Mapping[str, object]:
+    """The family's text-only settings, unless a lowering opens image input."""
+    if any(lowering.capability.primitive is ImageInput for lowering in lowerings):
+        return {}
+    return family.text_only
 
 
 # Request fields that several lowerings may write.
@@ -233,7 +252,8 @@ class VLLM(Engine):
                     hardware: Mapping[str, object]) -> LaunchSpec:
         if not hardware.get("gpus"):
             raise ValueError(f"{self.name} {self.release} is declared for GPU launches only; set hardware.gpus")
-        settings = {**merged_settings(lowerings), **gpu_budget(hardware, self._declarations)}
+        inputs = text_only(self._target(model).family, lowerings)
+        settings = {**inputs, **merged_settings(lowerings), **gpu_budget(hardware, self._declarations)}
         arguments, environment = split_settings(settings)
         model_path = arguments.pop(MODEL_ARGUMENT)
         rendered = [text for name, value in arguments.items() for text in render_setting(name, value)]

@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ..models.spec import ModelArtifact, ModelSpec
+from ..models.spec import IMAGE, ModelArtifact, ModelSpec
 from .engine import Capability, Engine, LaunchPatch, Lowering, Unsupported
 from .plan import Candidate, Catalogue, FieldSpec, Plan, Rejected, Use, normalize_phase, reasons_model
-from .primitives import Capacity, Phase, Primitive, Scope, Weights
+from .primitives import Capacity, ImageInput, Phase, Primitive, Scope, Weights
 from .settings import LaunchSettings
 from .technique import Guarantee, Policy, Realization, meets
 
@@ -39,6 +39,7 @@ class Run:
     menu: dict[str, list[Candidate]] = field(default_factory=dict)
     tried: dict[str, list[str]] = field(default_factory=dict)
     fields: dict[str, object] = field(default_factory=dict)
+    image_input: ImageInput | None = None
 
     def stop_if_rejected(self) -> None:
         if self.reasons:
@@ -148,8 +149,19 @@ def lower_profile_primitives(run: Run) -> None:
     serving = run.profile.serving
     weights = Weights(run.checkpoint.format, run.checkpoint.folder(), run.checkpoint.file)
     capacity = Capacity(serving["context_tokens"], serving["parallel"])
-    for primitive in (weights, capacity):
+    run.image_input = _image_input(run)
+    inputs = (run.image_input,) if run.image_input else ()
+    for primitive in (weights, capacity, *inputs):
         _lower_profile_primitive(run, primitive)
+
+
+def _image_input(run: Run) -> ImageInput | None:
+    """The profile's image input, when it asks for one and the model declares that its checkpoint takes images."""
+    images = run.profile.image_input()
+    if images is not None and IMAGE not in run.model.inputs:
+        run.reasons.append(f"profile: model {run.model.name} does not declare image input")
+        return None
+    return images
 
 
 def _lower_profile_primitive(run: Run, primitive: Primitive) -> None:
@@ -369,7 +381,7 @@ def finish(run: Run) -> Plan:
         settings=run.settings.as_dict(),
         process=tuple(run.process), menu={name: tuple(options) for name, options in run.menu.items()},
         uses=run.uses, caller_fields={**run.fields, **usable_fields},
-        drops=tuple(run.drops), notes=tuple(run.notes),
+        drops=tuple(run.drops), notes=tuple(run.notes), image_input=run.image_input,
     )
 
 

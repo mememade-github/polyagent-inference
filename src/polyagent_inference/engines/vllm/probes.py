@@ -16,13 +16,14 @@ from ...core.primitives import ArtifactRef
 from ...launch.store import MARKERS_FILE, TAILS_FOLDER, Store
 from ...models.vocabulary import read_vocabulary
 from ...techniques.quality.script_guard import banned, count_in, guarded_letters, tail_rule
-from ..probe import (GUARDED_SCRIPTS, SCHEMA_FORMAT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget, get_json,
-                     guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
+from ..probe import (CHAT_PATH, GUARDED_SCRIPTS, SCHEMA_FORMAT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget,
+                     get_json, guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
+from ..image_probes import ImageProbes
+from ..output_probes import OutputProbes
 from ..tool_probes import ToolProbes
 from .adapter import SERVED_MODEL_NAME, release_of
 from .plugin import PHASE_KEYS
 
-CHAT_PATH = "/v1/chat/completions"
 CHAT_TOKENS = 64
 REASONING_TOKENS = 512
 REASONING_OFF = {"reasoning_effort": "none"}
@@ -240,6 +241,10 @@ def reasoning_budget(target: ProbeTarget) -> ProbeResult:
 # tool_calls, tool_choice_required, tool_choice_function, parallel_tool_calls_false, tools_with_response_format:
 # see `tool_probes.py`.
 TOOLS = ToolProbes(SERVED_MODEL_NAME)
+# logprobs, choices, choices_greedy: see `output_probes.py`; the image probes: `image_probes.py`. Reasoning off, so
+# that the answer comes within their few tokens.
+OUTPUT = OutputProbes(SERVED_MODEL_NAME, REASONING_OFF)
+IMAGES = ImageProbes(SERVED_MODEL_NAME, REASONING_OFF)
 
 PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
     name: guarded(name, check) for name, check in (
@@ -252,5 +257,13 @@ PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
         ("tool_calls", TOOLS.tool_calls), ("tool_choice_required", TOOLS.tool_choice_required),
         ("tool_choice_function", TOOLS.tool_choice_function),
         ("parallel_tool_calls_false", TOOLS.parallel_tool_calls_false),
-        ("tools_with_response_format", TOOLS.tools_with_response_format))
+        ("tools_with_response_format", TOOLS.tools_with_response_format),
+        ("logprobs", OUTPUT.logprobs), ("choices", OUTPUT.choices), ("choices_greedy", OUTPUT.choices_greedy))
 }
+IMAGE_PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
+    name: guarded(name, check) for name, check in (
+        ("image_colours", IMAGES.image_colours), ("image_count_limit", IMAGES.image_count_limit),
+        ("image_pixel_cap", IMAGES.image_pixel_cap))
+}
+TEXT_ONLY_PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
+    "image_refused": guarded("image_refused", IMAGES.image_refused)}

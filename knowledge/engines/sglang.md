@@ -4,7 +4,7 @@ The SGLang adapter serves one release, v1.0.0, and has been run only with Qwen2.
 
 ## Premises
 
-- Image `lmsysorg/sglang:v1.0.0@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97`; facts S1 to S13 and the paragraphs of observations under them in ARCHITECTURE.md section 13; declarations in section 5.
+- Image `lmsysorg/sglang:v1.0.0@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97`; facts S1 to S17 and the paragraphs of observations under them in ARCHITECTURE.md section 13; declarations in section 5.
 - Profile `example-sglang-chat`: Qwen2.5-0.5B-Instruct safetensors (commit `7ae55760`), one RTX 5090, budget 8.0 of 31.8 GB (fraction 0.198), `parallel` 4, context 4,096; `script_guard` `forbid` Han, Hiragana, Katakana. Commit `0d65a7b`, 2026-12-09.
 
 ## Options
@@ -20,6 +20,8 @@ The SGLang adapter serves one release, v1.0.0, and has been run only with Qwen2.
 | Tool calls with `--tool-call-parser qwen`, `qwen2` family: `auto`, `none`, `required`, a named function | adopted | S10; probes `tool_calls`, `tool_choice_required`, `tool_choice_function` (round 8) |
 | `parallel_tool_calls: false` | tried, not adopted | ignored by the engine with the `qwen` parser (S11); refused by the adapter |
 | `--tool-call-parser auto` | not tried | a launch with it, then the tool probes |
+| `logprobs`, `top_logprobs`, `n` as request fields | adopted | S14; probes `logprobs`, `choices` (round 12); log-probabilities read after the mask (S15); the gateway bounds `top_logprobs` at 20 and `n` at `parallel`, which the engine does not (S14, S16) |
+| Image input | not tried | the adapter's family table holds Qwen2 only, a text-only model (S17); needs a model that takes images and a launch |
 | `--mem-fraction-static` = (budget − 1.7 GB) / card total | adopted | the process holds about 1.7 GB beyond the fraction (section 13) |
 | `UNO` speculative decoding | not tried | excludes grammar decoding and logit bias (S7); would need the combination check of ARCHITECTURE.md section 4.4 |
 | Qwen4 on SGLang | not tried | the adapter's family table holds Qwen2 only; needs a launch, the family's names, and the probes |
@@ -34,6 +36,7 @@ Round 7b ([../operations/measurement.md](../operations/measurement.md)): the pro
 
 - Start: `up` until healthy 45 s; KV cache 440,626 tokens; engine process 7,946 MiB once healthy; its peak under load and the margin to the budget: the SGLang observations of ARCHITECTURE.md section 13.
 - Probes: `identify`, `capacity`, `token_mask`, `constraint_json_schema` passed.
+- Requests over a limit and constraints, through the gateway (rounds 7b and 7c): `max_tokens` 1,000,000 got engine HTTP 400 ("at most 4096 completion tokens"), returned as `engine_rejected`; `response_format` `json_object` got HTTP 400 `unsupported_field` (the adapter declares JSON schema only); a JSON schema bound the answer.
 - Speed through the gateway, guard on / off: 658 / 747 tokens per second at concurrency 1, 1,593 / 2,201 at 4; first-token median 34 / 17 ms at 1 and 39 / 17 ms at 4. The 28,227-entry mask sent with every request costs about 17 to 22 ms of first token and 12 % (concurrency 1) to 28 % (4) of throughput.
 - Guard effect: the gateway's check counted 0 Han, Hiragana and Katakana letters with the guard on; with it off, 86 in 8 of 40 answers at concurrency 1 and 76 in 8 at 4. One Chinese prompt held 0 Han characters with the guard and 71 without.
 
@@ -45,5 +48,6 @@ Rounds 8 and 8b ([../operations/measurement.md](../operations/measurement.md)), 
 
 ## Sources
 
-- ARCHITECTURE.md sections 5, 11, 13 (S1 to S13); commit `0d65a7b`.
+- ARCHITECTURE.md sections 5, 11, 13 (S1 to S17); commit `0d65a7b`.
+- Round 10 of [../operations/measurement.md](../operations/measurement.md): `logprobs`, `n` and image parts sent to the engine; rounds 12 and 14: all ten probes passed on the image input change, and `logprobs` and `n` through the gateway (ARCHITECTURE.md section 13).
 - Rounds 7b, 7c and 8 of [../operations/measurement.md](../operations/measurement.md).

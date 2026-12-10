@@ -6,12 +6,15 @@ from dataclasses import dataclass
 
 from ..core.engine import ChatRequest
 from ..core.plan import FieldSpec
-from ..core.primitives import Constraint, Phase, Reasoning, Sampling, TokenBias, ToolCalls
+from ..core.primitives import Choices, Constraint, LogProbs, Phase, Reasoning, Sampling, TokenBias, ToolCalls
 from ..core.request import CallerField
 from ..core.technique import Guarantee
+from .images import checked_image_part, is_image
 from .rejection import json_names, reject
 from .tools import TOOL_FIELD_NAMES, history_calls, tool_calls
 
+LOGPROBS_FIELD_NAMES = ("logprobs", "top_logprobs")
+TOP_LOGPROBS_RANGE = (0, 20)          # the standard's bound, the same on every engine
 SAMPLING_FIELD_NAMES = ("temperature", "top_p", "presence_penalty", "frequency_penalty", "seed", "stop",
                         "max_tokens", "max_completion_tokens")
 # Standard field -> what it becomes. The planner uses this to decide which fields a plan accepts.
@@ -21,8 +24,10 @@ FIELDS: dict[str, FieldSpec] = {
     "response_format": FieldSpec(Constraint, Guarantee.HARD, Phase.ANSWER),
     "reasoning_effort": FieldSpec(Reasoning),
     **{name: FieldSpec(ToolCalls) for name in TOOL_FIELD_NAMES},
+    **{name: FieldSpec(LogProbs) for name in LOGPROBS_FIELD_NAMES},
+    "n": FieldSpec(Choices),
 }
-GATEWAY_FIELDS = {"model", "messages", "stream", "stream_options", "n", "polyagent"}
+GATEWAY_FIELDS = {"model", "messages", "stream", "stream_options", "polyagent"}
 IGNORED_FIELDS = {"user", "metadata", "store"}     # accepted, not forwarded; they do not change the output
 MESSAGE_KEYS = {"role", "content", "name"}
 ASSISTANT_KEYS = MESSAGE_KEYS | {"tool_calls"}
@@ -53,8 +58,8 @@ def normalize(body: object) -> Normalized:
     _check_field_names(body)
     request = ChatRequest(model=_model(body), messages=_messages(body), stream=_stream(body),
                           stream_options=_stream_options(body))
-    _check_single_choice(body)
-    caller = [*_sampling(body), *_token_bias(body), *_response_format(body), *_reasoning(body), *_tools(body)]
+    caller = [*_sampling(body), *_token_bias(body), *_response_format(body), *_reasoning(body), *_tools(body),
+              *_logprobs(body), *_choices(body)]
     return Normalized(request, caller, _switched_off(body))
 
 
@@ -93,6 +98,22 @@ def _text_message(where: str, message: dict) -> dict:
     return {**message, "content": _content(where, message.get("content"))}
 
 
+def _user_message(where: str, message: dict) -> dict:
+    """A message with an image keeps its parts as they came; any other has its text parts joined."""
+    content = message.get("content")
+    if not isinstance(content, list) or not any(is_image(part) for part in content):
+        return _text_message(where, message)
+    _require_message_keys(where, message, MESSAGE_KEYS)
+    return {**message, "content": [_kept_part(f"{where}.content[{index}]", part) for index, part in enumerate(content)]}
+
+
+def _kept_part(where: str, part: object) -> dict:
+    if is_image(part):
+        return checked_image_part(where, part)
+    _text_part(where, part)
+    return part
+
+
 def _assistant_message(where: str, message: dict) -> dict:
     """An assistant turn, without the keys only a reply carries; when it called tools its content may be null."""
     message = _without_reply_keys(where, message)
@@ -125,7 +146,7 @@ def _require_message_keys(where: str, message: dict, keys: set[str]) -> None:
         raise reject(where, f"may have only the keys {sorted(keys)} for its role")
 
 
-MESSAGE_READERS = {"system": _text_message, "user": _text_message, "assistant": _assistant_message,
+MESSAGE_READERS = {"system": _text_message, "user": _user_message, "assistant": _assistant_message,
                    "tool": _tool_message}
 
 
@@ -141,7 +162,8 @@ def _content(where: str, content: object) -> str:
 def _text_part(where: str, part: object) -> str:
     kind = part.get("type") if isinstance(part, dict) else None
     if kind != "text" or not isinstance(part.get("text"), str) or set(part) - {"type", "text"}:
-        raise reject(where, f"only text parts ({{\"type\": \"text\", \"text\": ...}}) are supported, got {kind!r}")
+        raise reject(where, f"only text parts ({{\"type\": \"text\", \"text\": ...}}) and, in a user message, "
+                            f"image_url parts are supported, got {kind!r}")
     return part["text"]
 
 
@@ -159,12 +181,6 @@ def _stream_options(body: dict) -> dict | None:
     if not isinstance(options, dict) or set(options) - {"include_usage"}:
         raise reject("stream_options", "only include_usage is supported")
     return options
-
-
-def _check_single_choice(body: dict) -> None:
-    choices = body.get("n", 1)
-    if not _is_integer(choices) or choices != 1:
-        raise reject("n", "only 1 is supported")
 
 
 # Sampling fields. Each reader returns the value for the service's own field name.
@@ -302,6 +318,29 @@ def _tools(body: dict) -> list[CallerField]:
     """The three tool fields become one primitive, reported under `tools`."""
     primitive = tool_calls(body)
     return [CallerField("tools", primitive)] if primitive else []
+
+
+def _logprobs(body: dict) -> list[CallerField]:
+    """`logprobs: true`, with `top_logprobs` from 0 to 20 when given, becomes one primitive, reported under
+    `logprobs`. `false` or null asks for nothing."""
+    wanted = body.get("logprobs")
+    if wanted is not None and not isinstance(wanted, bool):
+        raise reject("logprobs", "must be a boolean")
+    top = body.get("top_logprobs")
+    if top is not None and not wanted:
+        raise reject("top_logprobs", "requires logprobs: true")
+    low, high = TOP_LOGPROBS_RANGE
+    if top is not None and not (_is_integer(top) and low <= top <= high):
+        raise reject("top_logprobs", f"must be an integer from {low} to {high}")
+    return [CallerField("logprobs", LogProbs(top))] if wanted else []
+
+
+def _choices(body: dict) -> list[CallerField]:
+    """`n` above 1 asks for that many answers; 1 asks for nothing."""
+    count = body.get("n", 1)
+    if not _is_integer(count) or count < 1:
+        raise reject("n", "must be a positive integer")
+    return [CallerField("n", Choices(count))] if count > 1 else []
 
 
 def _switched_off(body: dict) -> list[str]:

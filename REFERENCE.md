@@ -71,7 +71,8 @@ later and nothing else installed. (`pyproject.toml` also declares a
 `polyagent-inference` console script; no installed build has been tried.) Placeholders: `STORE` store root, `MODELS`
 models directory, `PROFILE` a profile file or the name of a bundled example,
 `NET` the engine's Docker network, `PUBLIC` a network that is not internal,
-`ENGINE` the engine container's name (`polyagent-inference-<profile name>`),
+`ENGINE` the engine container's name (`polyagent-inference-<profile name>`,
+at most 63 characters, or the profile is refused),
 `PORT` the engine's port (8080 llama.cpp, 8000 vLLM, 30000 SGLang), `DEFS` a folder of
 your own model data files.
 
@@ -95,9 +96,14 @@ pai serve PROFILE --engine-url http://ENGINE:PORT --port 8100 [--via-network NET
                                     # refuses to start when the engine reports another release
 pai down PROFILE                   # remove the engine container; exit 1 if there is none
 pai measure PROFILE --url http://127.0.0.1:8100 --concurrency 1,4,8 --requests 24 --max-tokens 512 \
-    [--without script_guard] [--slo-ttft-p99 2 --slo-tpot-p99 0.05] [--out RESULT.json] [--via-network NET] [--no-warmup]
+    [--without script_guard] [--slo-ttft-p99 2 --slo-tpot-p99 0.05] [--out RESULT.json] [--via-network NET] [--no-warmup] \
+    [--image 1024x1024]
                                     # streaming load per level, as one JSON document; exit 1 if a request failed;
-                                    # first one wave at the highest level, reported apart as `warmup`
+                                    # first one wave at the highest level, reported apart as `warmup`;
+                                    # --image: a generated solid-colour PNG of that size before each prompt,
+                                    # each request's of a new colour, so the engine caches none of them;
+                                    # a level above the profile's serving.images.in_flight is refused first;
+                                    # measure and evaluate refuse --extra with n other than 1 (one choice is read)
 pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --out RUN.jsonl [--against EARLIER.jsonl] \
     [--without script_guard] [--no-temperature]
                                     # multiple-choice accuracy; RUN.jsonl keeps id, letter and right or wrong only
@@ -146,8 +152,17 @@ running requests; the operating point is the highest concurrency at which a
 16 sequences). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 48
 sequences) and gives the most throughput under load.
 `qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 12 sequences) is the fastest
-for one request at a time; above 12 requests queue. All three cap reasoning at
-256 tokens ([knowledge/techniques/reasoning-policy.md](knowledge/techniques/reasoning-policy.md)), and mask letters other than Hangul, Latin and Greek in the answer. All three launch vLLM with its `qwen4` tool-call parser
+for one request at a time; above 12 requests queue.
+`qwen4-rtx5090-dedicated-vision-chat` takes the card with image input (up to 2
+images per request, each scaled to at most 4,194,304 pixels; 29.4 GB, 40
+sequences). Text meets the bound up to 40; images at the pixel cap meet it
+only one at a time. At most 1 request with images runs at a time; the gateway
+answers another with HTTP 429 and `Retry-After: 1`, so retry it later. One
+caller sending capped images back to back keeps text at 32 within both bounds,
+which a limit of 2 did not; the figures are in
+[knowledge/operations/vision-profile.md](knowledge/operations/vision-profile.md). The
+other profiles are text-only: they refuse image parts. All four cap reasoning at
+256 tokens ([knowledge/techniques/reasoning-policy.md](knowledge/techniques/reasoning-policy.md)), and mask letters other than Hangul, Latin and Greek in the answer. All four launch vLLM with its `qwen4` tool-call parser
 (`--enable-auto-tool-choice --tool-call-parser qwen4`), so `tools` are accepted;
 `GET /polyagent/plan` lists, under `caller_fields.tools`, the tool choices
 each profile's engine honours. The mask also binds a tool call's arguments: a

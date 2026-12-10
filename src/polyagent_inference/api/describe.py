@@ -24,6 +24,7 @@ def describe(plan: Plan, engine: Engine, mount_source: Callable[[Mount], str] = 
         "checkpoint": plan.checkpoint.id,
         "engine": {"name": engine.name, "release": engine.release},
         "launch": _launch(plan, mount_source),
+        "image_input": _image_input(plan),
         "process": [_process(plan, candidate) for candidate in plan.process],
         "techniques": {name: _technique(plan, name) for name in plan.menu},
         "caller_fields": {name: _field(accepted) for name, accepted in plan.caller_fields.items()},
@@ -40,6 +41,14 @@ def _launch(plan: Plan, mount_source: Callable[[Mount], str]) -> dict:
     return {"image": spec.image, "name": spec.name, "arguments": list(spec.arguments),
             "environment": dict(spec.environment), "port": spec.port,
             "mounts": mounts, "resources": resources}
+
+
+def _image_input(plan: Plan) -> dict | None:
+    """The profile's three image limits; None for a text-only launch."""
+    images = plan.image_input
+    if images is None:
+        return None
+    return {"per_prompt": images.per_prompt, "max_pixels": images.max_pixels, "in_flight": images.in_flight}
 
 
 def _technique(plan: Plan, name: str) -> dict:

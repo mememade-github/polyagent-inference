@@ -7,8 +7,10 @@ tag `b13043`. The facts are listed in ARCHITECTURE.md section 13.
 from __future__ import annotations
 
 from ...core.engine import Capability, Evidence, Incompatible
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
+from ...core.primitives import (Capacity, Choices, Constraint, LogProbs, Sampling, TokenBias, TokenMask, ToolCalls,
+                                Weights)
 from ...core.technique import Guarantee
+from ..common import BEFORE_MASK
 
 README = "tools/server/README.md"
 
@@ -38,6 +40,10 @@ CAPABILITIES = (
     Capability(Sampling, "request fields", {"fields": tuple(SAMPLING)}, Evidence.doc(README)),
     Capability(ToolCalls, "chat template", TOOL_LIMITS, Evidence.probe("tool_calls"),
                families=frozenset({"qwen2"})),
+    # A token masked through `logit_bias` still appears among the alternatives (L16).
+    Capability(LogProbs, "logprobs", {"taken": BEFORE_MASK}, Evidence.probe("logprobs")),
+    # The server refuses more choices than its slots (`--parallel`, L17); the profile's `parallel` bounds them.
+    Capability(Choices, "n", {}, Evidence.probe("choices")),
 )
 # The server refuses tools with `response_format` or `grammar` (L14).
 INCOMPATIBLE = (

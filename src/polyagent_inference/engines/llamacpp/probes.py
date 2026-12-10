@@ -9,6 +9,7 @@ from typing import Callable, Mapping
 
 from ..probe import (SCHEMA_FORMAT, SCHEMA_PROMPT, SCRIPT_PROMPT, ProbeError, ProbeResult, ProbeTarget,
                      get_json, guarded, matches_schema, post_json, script_grammar, script_grammar_result, shown)
+from ..output_probes import OutputProbes
 from ..tool_probes import ToolProbes
 
 GENERATED_TOKENS = 16
@@ -84,10 +85,13 @@ def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
 
 # tool_calls, tools_with_response_format: see `tool_probes.py`. The server reads no model name.
 TOOLS = ToolProbes(None)
+# logprobs, choices: see `output_probes.py`.
+OUTPUT = OutputProbes(None)
 
 PROBES: Mapping[str, Callable[[ProbeTarget], ProbeResult]] = {
     name: guarded(name, check) for name, check in (
         ("identify", identify), ("capacity", capacity), ("token_mask", token_mask),
         ("constraint_json_schema", constraint_json_schema), ("constraint_script_grammar", constraint_script_grammar),
-        ("tool_calls", TOOLS.tool_calls), ("tools_with_response_format", TOOLS.tools_with_response_format))
+        ("tool_calls", TOOLS.tool_calls), ("tools_with_response_format", TOOLS.tools_with_response_format),
+        ("logprobs", OUTPUT.logprobs), ("choices", OUTPUT.choices))
 }

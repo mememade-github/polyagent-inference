@@ -224,6 +224,43 @@ class ToolCalls(Primitive):
 
 
 @dataclass(frozen=True)
+class ImageInput(Primitive):
+    """Image parts in the messages: at most `per_prompt` images in one request, each of which the engine scales down
+    to at most `max_pixels` pixels; at most `in_flight` requests with images at once, which the gateway enforces.
+    Contributed by the profile's `serving.images`; without it a launch is text-only."""
+
+    scope = Scope.PROCESS
+    per_prompt: int
+    max_pixels: int
+    in_flight: int
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"inputs.image"})
+
+
+@dataclass(frozen=True)
+class LogProbs(Primitive):
+    """The log-probability of each output token, and of the `top` most likely tokens at each position (None: none)."""
+
+    scope = Scope.REQUEST
+    top: int | None = None
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"logprobs"})
+
+
+@dataclass(frozen=True)
+class Choices(Primitive):
+    """`count` answers to one request, each generated on its own."""
+
+    scope = Scope.REQUEST
+    count: int
+
+    def slots(self) -> frozenset[str]:
+        return frozenset({"choices"})
+
+
+@dataclass(frozen=True)
 class OutputCheck(Primitive):
     scope = Scope.GATEWAY
     op: str                                   # name of a registered gateway operation

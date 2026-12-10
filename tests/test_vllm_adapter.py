@@ -78,10 +78,9 @@ def test_gguf_weights_are_not_loaded(engine):
     assert isinstance(engine.resolve(Weights("gguf", "X", "x.gguf"), THINKER, None), Unsupported)
 
 
-def test_qwen4_weights_launch_text_only_with_its_reasoning_parser(engine):
+def test_qwen4_weights_launch_with_its_reasoning_parser(engine):
     settings = engine.resolve(Weights("safetensors", "Tiny-Thinker"), THINKER, None).launch.settings
-    assert (settings["model"], settings["--reasoning-parser"], settings["--language-model-only"]) == (
-        "/models/Tiny-Thinker", "qwen4", True)
+    assert (settings["model"], settings["--reasoning-parser"]) == ("/models/Tiny-Thinker", "qwen4")
 
 
 def test_cache_precision_adds_the_family_indexer_type(engine):

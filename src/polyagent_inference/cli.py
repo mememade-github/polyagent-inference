@@ -20,13 +20,14 @@ from .core.plan import Catalogue, Plan, Rejected
 from .core.planner import Planner
 from .core.technique import registry
 from .engines import engine as engine_for
+from .engines import probes_with_images
 from .engines import probes as probes_for
 from .engines.probe import ProbeTarget
 from .launch import docker
 from .launch.helper import NAME_PREFIX, Helper, Publication
 from .launch.store import Store, default_root
 from .measure.choice import Asking, compare, load_questions, load_records, summary
-from .measure.load import Load, Objective, load_prompts
+from .measure.load import GeneratedImages, Load, Objective, load_prompts
 from .measure.options import EVALUATE, MEASURE, Option, add_options, forwarded
 from .measure.target import first_model, request_extra
 from .models.spec import ModelArtifact, ModelSpec, load_model
@@ -249,10 +250,12 @@ def probe(arguments: argparse.Namespace) -> int:
     setup = load_setup(arguments)
     serving, artifact = setup.profile.serving, setup.checkpoint()
     checkpoint = "/".join(part for part in (artifact.folder(), artifact.file) if part)
+    images = setup.profile.image_input()
     target = ProbeTarget(arguments.engine_url.rstrip("/"), setup.profile.release, serving["context_tokens"],
                          serving["parallel"], checkpoint, str(setup.store.derived_folder(artifact)),
-                         str(setup.store.checkpoint_path(artifact)))
-    results = [check(target) for check in probes_for(setup.profile.engine).values()]
+                         str(setup.store.checkpoint_path(artifact)), images)
+    chosen = probes_with_images if images else probes_for
+    results = [check(target) for check in chosen(setup.profile.engine).values()]
     print("\n".join(result.line() for result in results))
     return SUCCESS if all(result.passed for result in results) else FAILURE
 
@@ -262,23 +265,40 @@ def measure(arguments: argparse.Namespace) -> int:
     requests at the highest level runs first and is reported on its own: an engine's first requests after its
     launch pay for kernels it compiles then (ARCHITECTURE.md section 12)."""
     profile = load_profile(arguments.profile)
+    _check_image_levels(profile, arguments)
     if arguments.via_network:
         return _in_network(arguments, "measure", MEASURE, (arguments.prompts,), (arguments.out,))
     if arguments.requests < max(arguments.concurrency):
         raise ValueError(f"--requests {arguments.requests} is fewer than concurrency {max(arguments.concurrency)}")
-    base_url = arguments.url.rstrip("/")
-    load = Load(base_url, arguments.model or first_model(base_url), load_prompts(arguments.prompts),
-                arguments.max_tokens, request_extra(arguments.extra, arguments.without))
+    load = _load(arguments)
     highest = max(arguments.concurrency)
     warmup = None if arguments.no_warmup else load.level(highest, highest)
     levels = [load.level(concurrency, arguments.requests) for concurrency in arguments.concurrency]
-    document = {"profile": profile.name, "url": base_url, "model": load.model, "max_tokens": load.max_tokens,
-                "without": arguments.without, "extra": arguments.extra, "warmup": warmup, "levels": levels}
+    document = {"profile": profile.name, "url": load.base_url, "model": load.model, "max_tokens": load.max_tokens,
+                "without": arguments.without, "extra": arguments.extra,
+                "image": arguments.image and str(arguments.image), "warmup": warmup, "levels": levels}
     if arguments.slo_ttft_p99 is not None or arguments.slo_tpot_p99 is not None:
         document["slo"] = Objective(arguments.slo_ttft_p99, arguments.slo_tpot_p99).judge(levels)
     _show(document, arguments.out)
     failed = any(level["errors"] for level in levels) or bool(warmup and warmup["errors"])
     return FAILURE if failed else SUCCESS
+
+
+def _load(arguments: argparse.Namespace) -> Load:
+    base_url = arguments.url.rstrip("/")
+    images = GeneratedImages(arguments.image) if arguments.image else None
+    return Load(base_url, arguments.model or first_model(base_url), load_prompts(arguments.prompts),
+                arguments.max_tokens, request_extra(arguments.extra, arguments.without), images)
+
+
+def _check_image_levels(profile: Profile, arguments: argparse.Namespace) -> None:
+    """Every request of `measure --image` carries an image; the gateway refuses those beyond the profile's limit."""
+    images = profile.image_input()
+    limit = images.in_flight if images else 0
+    highest = max(arguments.concurrency)
+    if arguments.image and highest > limit:
+        raise ValueError(f"--image: concurrency {highest} exceeds {limit}, the limit of requests with images in flight "
+                         f"of profile {profile.name} (serving.images.in_flight)")
 
 
 def evaluate(arguments: argparse.Namespace) -> int:

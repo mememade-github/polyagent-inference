@@ -4,11 +4,14 @@ from __future__ import annotations
 from typing import Mapping
 
 from ..core.engine import Capability, ChatRequest, LaunchPatch, Lowering
-from ..core.primitives import Constraint, ToolCalls, Weights
+from ..core.primitives import Choices, Constraint, LogProbs, ToolCalls, Weights
 
 RESPONSE_KEYS = ("id", "object", "created", "choices", "usage")
 IDENTIFY_TIMEOUT_SECONDS = 30
 HEALTH_PATH = "/health"
+# Where an engine reads the log-probabilities it returns, relative to a token mask: the `taken` limit of a declaration.
+BEFORE_MASK = "before the token mask"
+AFTER_MASK = "after the token mask"
 
 
 def formats_problem(limits: Mapping[str, object], primitive: Weights) -> str | None:
@@ -51,6 +54,16 @@ def tool_calls_lowering(capability: Capability, primitive: ToolCalls) -> Lowerin
     given = {"tools": list(primitive.tools), "tool_choice": primitive.choice, "parallel_tool_calls": primitive.parallel}
     fields = {name: value for name, value in given.items() if value is not None} if primitive.acts() else {}
     return Lowering(capability, LaunchPatch(capability.settings), fields)
+
+
+def logprobs_lowering(capability: Capability, primitive: LogProbs) -> Lowering:
+    """The standard fields on every engine; `top_logprobs` only when the caller gave it."""
+    top = {} if primitive.top is None else {"top_logprobs": primitive.top}
+    return request_lowering(capability, {"logprobs": True, **top})
+
+
+def choices_lowering(capability: Capability, primitive: Choices) -> Lowering:
+    return request_lowering(capability, {"n": primitive.count})
 
 
 def request_lowering(capability: Capability, fields: Mapping[str, object]) -> Lowering:

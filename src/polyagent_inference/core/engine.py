@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import ClassVar, Mapping, Sequence
+from typing import Callable, ClassVar, Mapping, Sequence
 
 from .primitives import Primitive, has_phase
 from .technique import Guarantee, meets
@@ -54,9 +54,16 @@ class Incompatible:
     primitives: frozenset[type]
     reason: str
     evidence: Evidence
+    condition: Callable[[Sequence[Primitive]], bool] | None = None   # on their values; None: their presence suffices
 
     def label(self) -> str:
         return " with ".join(sorted(kind.__name__ for kind in self.primitives))
+
+    def present(self, acting: Sequence[Primitive]) -> bool:
+        """Whether the combination is among the primitives that act on the engine."""
+        if not self.primitives <= {type(primitive) for primitive in acting}:
+            return False
+        return self.condition is None or self.condition(acting)
 
 
 @dataclass(frozen=True)
@@ -194,9 +201,9 @@ class Engine(ABC):
 
     def check(self, primitives: Sequence[Primitive]) -> list[str]:
         """Every declared incompatible combination present among the primitives that act on the engine."""
-        acting = {type(primitive) for primitive in primitives if primitive.acts()}
+        acting = [primitive for primitive in primitives if primitive.acts()]
         return [f"{combination.label()}: {combination.reason}" for combination in self.incompatible()
-                if combination.primitives <= acting]
+                if combination.present(acting)]
 
     def declared(self, primitive_type: type, model) -> list[Capability]:
         return [capability for capability in self.capabilities()

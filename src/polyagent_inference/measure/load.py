@@ -7,6 +7,7 @@ throughput is the level's output tokens over its wall time. Check counts are rea
 from __future__ import annotations
 
 import http.client
+import itertools
 import json
 import sys
 import time
@@ -18,11 +19,14 @@ from typing import Callable, Iterable
 
 from ..api.chat import COMPLETIONS_PATH
 from ..http import open_stream, stream_chunks
+from ..png import image_part, png_data_url
 from .figures import mean, median, percentile
+from .options import ImageSize
 from .target import ERROR_CHARACTERS, LENGTH_LIMIT, merged
 
 BUNDLED_PROMPTS = Path(__file__).resolve().parent / "prompts.json"
 TEXT_KEYS = ("content", "reasoning_content", "reasoning")
+COLOUR_SHIFTS = (16, 8, 0)      # a request's serial number, as red, green and blue bytes
 Clock = Callable[[], float]
 
 
@@ -73,6 +77,20 @@ def streamed_answer(url: str, body: dict) -> Answer:
         return read_answer(stream_chunks(response), started, time.perf_counter)
 
 
+class GeneratedImages:
+    """Solid-colour PNGs of one size, each of a colour not sent before: an engine that caches images and prompt
+    prefixes would otherwise serve every request after the first from its caches (round 12, vLLM build)."""
+
+    def __init__(self, size: ImageSize) -> None:
+        self._size = size
+        self._serial = itertools.count()
+
+    def next_part(self) -> dict:
+        number = next(self._serial)
+        colour = tuple(number >> shift & 0xFF for shift in COLOUR_SHIFTS)
+        return image_part(png_data_url(self._size.width, self._size.height, colour))
+
+
 def load_prompts(path: Path | None) -> tuple[str, ...]:
     """A JSON list of prompt texts; request i uses prompt i modulo their number."""
     prompts = json.loads((path or BUNDLED_PROMPTS).read_text(encoding="utf-8"))
@@ -88,10 +106,12 @@ class Load:
     prompts: tuple[str, ...]
     max_tokens: int
     extra: dict                     # merged into each request, the technique switch included
+    images: GeneratedImages | None = None    # each request carries the next of them before its prompt
 
     def body(self, index: int) -> dict:
         prompt = self.prompts[index % len(self.prompts)]
-        body = {"model": self.model, "messages": [{"role": "user", "content": prompt}],
+        content = [self.images.next_part(), {"type": "text", "text": prompt}] if self.images else prompt
+        body = {"model": self.model, "messages": [{"role": "user", "content": content}],
                 "max_tokens": self.max_tokens, "stream": True, "stream_options": {"include_usage": True}}
         return merged(body, self.extra)
 

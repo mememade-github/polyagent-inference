@@ -7,11 +7,12 @@ from typing import Callable, Mapping, Sequence
 from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering, Mount,
                             Wanted, merged_mounts, merged_settings)
 from ...core.plan import reasons_model
-from ...core.primitives import Capacity, Constraint, Sampling, TokenBias, TokenMask, ToolCalls, Weights
+from ...core.primitives import (Capacity, Choices, Constraint, LogProbs, Sampling, TokenBias, TokenMask, ToolCalls,
+                                Weights)
 from ...http import get_object
-from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
-                      fields_problem, formats_problem, request_lowering, standard_answer, tool_calls_lowering,
-                      tool_calls_problem)
+from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, choices_lowering,
+                      constraint_problem, fields_problem, formats_problem, logprobs_lowering, request_lowering,
+                      standard_answer, tool_calls_lowering, tool_calls_problem)
 from . import b13043
 
 DECLARATIONS = {"b13043": b13043}
@@ -82,7 +83,7 @@ CONSTRAINT_FIELDS = {**JSON_FORMAT_FIELDS, "grammar": lambda grammar: {"grammar"
 LOWERINGS = {
     Weights: _lower_weights, Capacity: _lower_capacity, TokenMask: _lower_token_mask,
     TokenBias: _lower_token_bias, Constraint: _lower_constraint, Sampling: _lower_sampling,
-    ToolCalls: tool_calls_lowering,
+    ToolCalls: tool_calls_lowering, LogProbs: logprobs_lowering, Choices: choices_lowering,
 }
 
 

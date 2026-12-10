@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import ClassVar, Mapping
+from typing import ClassVar, Iterable, Mapping
 
 from .chat import COMPLETIONS_PATH, ChatService, Reply, error_reply
 from ..http import OK_STATUS
@@ -106,15 +107,17 @@ class GatewayHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _send_events(self, reply: Reply) -> None:
+        """The events are closed however sending ends, so a caller who goes away releases what they hold."""
         self.close_connection = True
-        self._start(reply, {"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache",
-                            "Connection": "close"})
-        for event in reply.body:
-            self._write_event(event)
+        with closing(reply.body):
+            self._start(reply, {"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache",
+                                "Connection": "close"})
+            self._write_events(reply.body)
 
-    def _write_event(self, event: bytes) -> None:
-        self.wfile.write(event)
-        self.wfile.flush()
+    def _write_events(self, events: Iterable[bytes]) -> None:
+        for event in events:
+            self.wfile.write(event)
+            self.wfile.flush()
 
     def _start(self, reply: Reply, headers: Mapping[str, str]) -> None:
         self.send_response(reply.status)

@@ -12,6 +12,7 @@ from tiny_tokenizer import CLOSE, OPEN, write_tiktoken
 PROFILE = "qwen4-rtx5090-chat"
 DEDICATED = "qwen4-rtx5090-dedicated-chat"
 DEDICATED_MTP = "qwen4-rtx5090-dedicated-mtp-chat"
+VISION = "qwen4-rtx5090-dedicated-vision-chat"
 
 
 @pytest.mark.parametrize("path", sorted(DATA_DIR.glob("*.json")), ids=lambda path: path.stem)
@@ -55,7 +56,7 @@ def setting(arguments: list[str], flag: str) -> str:
 
 
 @pytest.mark.parametrize("profile, sequences, utilization", [
-    (PROFILE, "16", "0.818"), (DEDICATED, "48", "0.925"), (DEDICATED_MTP, "12", "0.912")])
+    (PROFILE, "16", "0.818"), (DEDICATED, "48", "0.925"), (DEDICATED_MTP, "12", "0.912"), (VISION, "40", "0.925")])
 def test_each_qwen4_profile_launches_its_sequences_and_memory(profile, sequences, utilization, tmp_path, capsys):
     arguments = plan_of(profile, tmp_path, capsys)[1]["launch"]["arguments"]
     assert (setting(arguments, "--max-num-seqs"), setting(arguments, "--gpu-memory-utilization")) == (
@@ -71,6 +72,10 @@ def test_only_the_mtp_profile_speculates(tmp_path, capsys):
 def test_mtp_profile_drafts_one_token(tmp_path, capsys):
     arguments = plan_of(DEDICATED_MTP, tmp_path, capsys)[1]["launch"]["arguments"]
     assert json.loads(setting(arguments, "--speculative-config")) == {"method": "mtp", "num_speculative_tokens": 1}
+
+
+def test_vision_profile_admits_two_requests_with_images_at_once(tmp_path, capsys):
+    assert plan_of(VISION, tmp_path, capsys)[1]["image_input"]["in_flight"] == 1
 
 
 def test_profiles_differ_only_in_name_memory_sequences_and_speculation():

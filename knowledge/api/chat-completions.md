@@ -1,6 +1,6 @@
 # Chat Completions API
 
-The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/models`, `GET /health` and `GET /polyagent/plan`, with a closed request schema: a field it does not know is refused, never forwarded. Tool calling works on every bundled profile within the tool choices its engine release honours; calls pass through as the engine wrote them.
+The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/models`, `GET /health` and `GET /polyagent/plan`, with a closed request schema: a field it does not know is refused, never forwarded. Tool calling, `logprobs` and `n` work on every bundled profile, within what its engine release honours, and pass through as the engine wrote them; image parts only on a profile that opens image input.
 
 ## Premises
 
@@ -9,13 +9,14 @@ The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/mod
 
 ## What the gateway accepts today
 
-- **Messages**: roles `system`, `user`, `assistant` and `tool`; content is a string or a list of text parts, joined with newlines. An assistant message may carry `tool_calls` (content may then be null); a `tool` message carries `tool_call_id`. A reply sent back as it came is accepted: the keys only a reply carries (ARCHITECTURE.md section 7) are dropped, among them the reasoning text of that turn. Non-text parts (images, audio) are refused.
-- **Fields**: `model`, `messages`, `stream`, `stream_options` (`include_usage` only), `n` (1 only); `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `seed`, `stop`, `max_tokens`, `max_completion_tokens`; `logit_bias` (up to the release's entry limit); `response_format` (`text`, `json_object`, `json_schema`) as a constraint on the answer; `reasoning_effort`; `tools`, `tool_choice`, `parallel_tool_calls` (schema: ARCHITECTURE.md section 7). `user`, `metadata` and `store` are accepted and not forwarded.
+- **Messages**: roles `system`, `user`, `assistant` and `tool`; content is a string or a list of text parts, joined with newlines. An assistant message may carry `tool_calls` (content may then be null); a `tool` message carries `tool_call_id`. A reply sent back as it came is accepted: the keys only a reply carries (ARCHITECTURE.md section 7) are dropped, among them the reasoning text of that turn. A user message may hold `image_url` parts with a `data:` URL (base64 PNG, JPEG or WebP, `detail` absent or `auto`); its parts then pass unchanged. Video, audio and file parts are refused.
+- **Fields**: `model`, `messages`, `stream`, `stream_options` (`include_usage` only), `n` (up to the profile's `parallel`); `logprobs`, `top_logprobs` (0 to 20, needs `logprobs: true`); `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `seed`, `stop`, `max_tokens`, `max_completion_tokens`; `logit_bias` (up to the release's entry limit); `response_format` (`text`, `json_object`, `json_schema`) as a constraint on the answer; `reasoning_effort`; `tools`, `tool_choice`, `parallel_tool_calls` (schema: ARCHITECTURE.md section 7). `user`, `metadata` and `store` are accepted and not forwarded.
 - **Extension**: `polyagent.techniques.<name>: false` switches off a technique whose policy is `optional`.
-- **Refused** with HTTP 400 `unsupported_field`: a tool choice or `parallel_tool_calls: false` the release does not honour (with the honoured ones in the reason), `strict: true` in a tool (`false` or null is dropped), `tool_choice` without `tools`, `functions`, `function_call`, `n` other than 1, `logprobs`, `top_logprobs`, `top_k` and any other field. A field over the release's declared limit is refused before the engine (`unrealizable` or `unsupported_field`).
-- **Refused** with HTTP 400 `unrealizable`: `tools` together with `response_format`, unless `tool_choice` is `none` (no engine delivers both; ARCHITECTURE.md section 4.4).
+- **Refused** with HTTP 400 `unsupported_field`: a tool choice or `parallel_tool_calls: false` the release does not honour (with the honoured ones in the reason), `strict: true` in a tool (`false` or null is dropped), `tool_choice` without `tools`, `functions`, `function_call`, `top_logprobs` above 20 or without `logprobs: true`, `n` above the profile's `parallel`, an image part on a text-only profile (the reason says so), more images than the profile's `serving.images.per_prompt`, an `http` or `https` image address, a `data:` URL whose payload is not base64 (letters, digits, `+`, `/`, `=` padding to a multiple of 4), `top_k` and any other field. A field over the release's declared limit is refused before the engine (`unrealizable` or `unsupported_field`).
+- **Refused** with HTTP 400 `unrealizable`: `tools` together with `response_format`, unless `tool_choice` is `none` (no engine delivers both; ARCHITECTURE.md section 4.4); on the Qwen4 profiles, `n` above 1 at an effective temperature of 0 (D30).
+- **Refused** with HTTP 429 `images_in_flight` and `Retry-After: 1`: a request with an image while the profile's `serving.images.in_flight` requests with images are running, before the engine; a request without images is never refused by this bound (ARCHITECTURE.md sections 7 and 8; observed in round 15, [../operations/vision-profile.md](../operations/vision-profile.md)).
 - **`tool_choice: "none"`**: the gateway sends none of the tool fields, so the model is not offered the tools; the history with calls and results is still sent.
-- **Engine errors**: an engine answer 400 becomes HTTP 400 `engine_rejected` with the engine's message; any other engine status, or no answer, becomes HTTP 502 `engine_failure`.
+- **Engine errors**: an engine answer 400 becomes HTTP 400 `engine_rejected` with the engine's message (observed per engine on its page); any other engine status, or no answer, becomes HTTP 502 `engine_failure`.
 
 ## Tool choices honoured
 
@@ -24,6 +25,16 @@ The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/mod
 | Qwen4 profiles (vLLM build) | yes | yes | yes, ends with `finish_reason` `stop` (D22) | yes (D24) |
 | `example-sglang-chat` (SGLang v1.0.0) | yes | yes | yes | refused: ignored by the engine (S11) |
 | `example-chat` (llama.cpp b13043) | yes | refused: not enforced (L13) | refused: not enforced (L13) | refused: ignored (L13) |
+
+## Log-probabilities and choices per engine
+
+| Profile (engine) | read relative to the mask | `n` 2 at temperature 0 | streamed `n` 2 |
+|---|---|---|---|
+| Qwen4 profiles (vLLM build) | before (D29) | refused (D30) | one `id`, one usage chunk (D30) |
+| `example-sglang-chat` (SGLang v1.0.0) | after (S15) | two equal answers (S16) | a second `id` for choice 1, one usage chunk (S16) |
+| `example-chat` (llama.cpp b13043) | before (L16) | served (L17) | one usage chunk per choice (L17) |
+
+The report of a request with the mask names it under `caller` (`"taken"`); `usage` and ids pass as the engine sent them. The gateway's checks run on each choice, each result with its `index`.
 
 Differences between engines pass through: `content` null or `""` beside calls, id formats, `finish_reason` of a named call, the shape of a call cut by `max_tokens` (D22, D23, S13, L15). A truncated call arrives with `finish_reason` `length`; on vLLM it can look complete with `arguments` `"{}"`.
 
@@ -38,26 +49,24 @@ Differences between engines pass through: `content` null or `""` beside calls, i
 | Sending a reply back exactly as it came, reply-only keys included | adopted | standard clients append the reply object; without it the tool loop could not be closed on vLLM and SGLang |
 | Forwarding the reasoning of earlier tool-call turns to the engine | not tried | dropped today; would need, per engine, a run of a two-step loop with and without the earlier reasoning in the prompt (the rendered prompt, then the answer quality of the second step) |
 | Normalizing `finish_reason` or repairing truncated calls | not tried | would change what the engine said; needs a decision on the rule and tests per engine |
-| `logprobs`, `top_logprobs` | not tried | needs a primitive and a declaration per release |
-| `n` above 1 | not tried | needs a primitive; several choices per request |
+| `logprobs`, `top_logprobs`, passed through | adopted | declared on every release; probe `logprobs` on llama.cpp; engine requests on vLLM and SGLang (D29, S15, S16) |
+| `n` above 1, up to the profile's `parallel` | adopted | probe `choices` on llama.cpp; engine requests (D30, S16, L17); llama.cpp refuses more than `--parallel` |
+| Image parts as `data:` URLs on a profile that opens image input | adopted | D27; only the vLLM build with Qwen4 declares it ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md)) |
+| Remote image addresses (`http`, `https`) | not tried | refused so that no engine fetches a caller's address (ARCHITECTURE.md section 11); would need a fetching design |
+| `detail` other than `auto` | tried, not adopted | the vLLM build gives the same prompt tokens for `low`, `high` and `auto` (D40), so accepting them would promise what no engine does |
+| Video, audio and file parts | not tried | a run per engine showing it honoured; video worked on the vLLM build (D27) but no profile opens it |
+| Normalizing streamed `usage` and choice ids across engines | not tried | would change what the engine said (table above) |
 | Regular-expression or choice constraint (also the regex realization of `script_guard`) | not tried | `Constraint` kinds designed, not implemented (ARCHITECTURE.md section 5); llama.cpp b13043 has no regex field (L9) |
 | Other endpoints (`/v1/completions`, embeddings) | not tried | each would be a module under `api/` (ARCHITECTURE.md section 7) |
 
 ## Results
 
-All through the gateway, 2026-12-09; runs in [../operations/measurement.md](../operations/measurement.md).
+All through the gateway; runs in [../operations/measurement.md](../operations/measurement.md). How each engine answered requests over its limits, and the tool-calling and round-10 results per engine: [../engines/vllm.md](../engines/vllm.md), [../engines/sglang.md](../engines/sglang.md), [../engines/llamacpp.md](../engines/llamacpp.md).
 
-- vLLM `0.35.0rc1.dev499+gf07ca0633`, a Qwen4 profile: `max_tokens` 1,000,000 got engine HTTP 400, returned as `engine_rejected`. 1025 `logit_bias` entries got HTTP 400 from the gateway and the engine's request count did not change (ARCHITECTURE.md section 5, declaration table).
-- llama.cpp b13043, `example-chat`: a 6,030-token prompt over the 4,096-token slot got engine HTTP 400 (`exceed_context_size_error`), returned as `engine_rejected`; `max_tokens` 1,000,000 was not refused (HTTP 200, `finish_reason` `stop`).
-- SGLang v1.0.0, `example-sglang-chat` (rounds 7b and 7c): `max_tokens` 1,000,000 got engine HTTP 400 ("at most 4096 completion tokens"), returned as `engine_rejected`; `response_format` `json_object` got HTTP 400 `unsupported_field` (the adapter declares JSON schema only); a JSON schema bound the answer.
 - Echo loops, round 8b, every bundled profile: a tool call, then the same conversation with that reply sent back exactly as the gateway returned it (on vLLM with `refusal`, `audio`, `function_call` and `reasoning_content`; on SGLang with `reasoning_content` and `index` in the call) plus the tool result, gave the final answer with HTTP 200, streamed (history assembled from the stream) and not; a plain two-turn chat sent back the same way also gave HTTP 200. `strict: false` and null were served, `strict: true` refused; under `tool_choice: "none"` the report lists `tools` with `"sent": false`.
-- Tool calling, round 8, repeated in round 8b on the final tree with the same outcomes (`qwen4-rtx5090-dedicated-chat`): `auto`, `required`, a named function and `parallel_tool_calls: false` each gave parsed calls, streamed and not; `none` with a history of two calls and their results gave a Korean answer from the results; `tools` with `response_format` got `unrealizable` before the engine, and with `tool_choice: "none"` a schema-bound answer. The other profiles: [../engines/vllm.md](../engines/vllm.md), [../engines/sglang.md](../engines/sglang.md), [../engines/llamacpp.md](../engines/llamacpp.md). The mask and tool arguments: [../techniques/script-guard.md](../techniques/script-guard.md).
-
-## Open questions
-
-- The gateway's own latency cost: [../operations/measurement.md](../operations/measurement.md).
+- Round 12 (vLLM build, `qwen4-rtx5090-dedicated-vision-chat`, the gateway on the image input change, [../operations/measurement.md](../operations/measurement.md)): one image and two images in one request were named by colour, in order; PNG, JPEG and WebP alike; streamed; with a text part before and after the image; with the guard on the Korean answer counted 0 forbidden letters, and switched off a Chinese answer came back; with the default reasoning budget an image question reasoned 102 tokens and answered; `tool_choice` `required` with an image gave a call. Three images, an `https` address and `detail` `low` were refused before the engine (`unsupported_field`). `n` 2 with an image gave two answers, each check result with its `index`. On `qwen4-rtx5090-dedicated-chat`, a Chinese request with `n` 2 counted 0 and 0 forbidden letters per choice with the guard, streamed and not, and 51 and 48 with it off; `n` 2 at temperature 0 got `unrealizable` with the declared reason, `n` 49 over `parallel` 48 `unsupported_field`, and `n` 48 was served; `logprobs` with the guard reported `taken` "before the token mask", and 13 of 225 alternatives held Han letters while no chosen token did; an image part was refused as text-only.
 
 ## Sources
 
-- `src/polyagent_inference/api/normalize.py`, `api/tools.py`; ARCHITECTURE.md sections 4.4, 5, 7, 8, 13 (D19 to D24, S10 to S13, L12 to L15, L9).
-- Runs on 2026-12-09 ([../operations/measurement.md](../operations/measurement.md)): the Qwen4 lines from the bundled profiles and round 8, the llama.cpp lines from the llama.cpp runs, the SGLang lines from rounds 7b, 7c and 8.
+- `src/polyagent_inference/api/normalize.py`, `api/tools.py`, `api/images.py`, `api/bounds.py`; ARCHITECTURE.md sections 4.4, 5, 7, 8, 13 (D19 to D24, D27 to D30, S10 to S17, L9, L12 to L18).
+- Runs of [../operations/measurement.md](../operations/measurement.md): round 8b (echo loops) and round 12.
