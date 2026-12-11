@@ -11,10 +11,11 @@ import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
 
 from ..api.chat import COMPLETIONS_PATH, engine_message
-from ..http import OK_STATUS, request_json
+from ..http import OK_STATUS, request_json, unfinished_choices
 from .figures import mean
 from .target import LENGTH_LIMIT, merged, read_json_lines
 
@@ -117,10 +118,13 @@ class Asking:
     def ask(self, question: Question) -> Graded:
         try:
             status, reply = request_json("POST", self.base_url + COMPLETIONS_PATH, self.body(question))
-        except OSError as problem:
+        except (OSError, HTTPException) as problem:
             return Graded(question.id, None, False, error=str(problem)[:SHOWN_MESSAGE])
-        if status != OK_STATUS or not isinstance(reply, dict) or not reply.get("choices"):
+        if status != OK_STATUS:
             return Graded(question.id, None, False, error=f"HTTP {status}: {engine_message(reply)[:SHOWN_MESSAGE]}")
+        incomplete = unfinished_choices(reply)
+        if incomplete:
+            return Graded(question.id, None, False, error=f"HTTP {status}: {incomplete}")
         choice = reply["choices"][0]
         chosen = read_letter((choice.get("message") or {}).get("content") or "")
         tokens = (reply.get("usage") or {}).get("completion_tokens")

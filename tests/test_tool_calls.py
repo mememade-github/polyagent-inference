@@ -113,7 +113,6 @@ def test_refused_tool_field(fields, param):
      "messages[0].tool_calls[0]"),
     ({"role": "assistant", "content": None, "tool_calls": []}, "messages[0].tool_calls"),
     ({"role": "user", "content": "x", "tool_calls": [CALL]}, "messages[0]"),
-    ({"role": "developer", "content": "x"}, "messages[0]"),
 ])
 def test_refused_message(message, param):
     with pytest.raises(RequestRejected) as caught:

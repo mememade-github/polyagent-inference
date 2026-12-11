@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import time
+import urllib.parse
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar, Iterable, Mapping
@@ -16,6 +18,9 @@ MAX_BODY_BYTES = 8 << 20
 LISTEN_BACKLOG = 128
 NOT_FOUND = error_reply(404, "not_found", ["no such endpoint"])
 NO_SUCH_MODEL = error_reply(404, "model_not_found", ["no profile is served under that model name"], "model")
+MODEL_REQUIRED = error_reply(400, "invalid_request", ["model: must be a non-empty string"], "model")
+MODELS_PATH = "/v1/models"
+OWNER = "polyagent-inference"
 INVALID_JSON = error_reply(400, "invalid_json", ["the body is not valid JSON"])
 NOT_AN_OBJECT = error_reply(400, "invalid_request", ["the body must be a JSON object"])
 BAD_LENGTH = error_reply(400, "invalid_request", ["Content-Length must be a whole number, 0 or more"])
@@ -27,9 +32,12 @@ class Gateway:
 
     def __init__(self, services: Mapping[str, ChatService]):
         self._services = services
-        self._pages = {"/health": self._health, "/v1/models": self._models, "/polyagent/plan": self._plans}
+        self._created = int(time.time())       # the models' `created`: when this gateway began to serve them
+        self._pages = {"/health": self._health, MODELS_PATH: self._models, "/polyagent/plan": self._plans}
 
     def get(self, path: str) -> Reply:
+        if path.startswith(MODELS_PATH + "/"):
+            return self._model(urllib.parse.unquote(path[len(MODELS_PATH) + 1:]))
         page = self._pages.get(path)
         return page() if page else NOT_FOUND
 
@@ -42,23 +50,27 @@ class Gateway:
             return INVALID_JSON
         if not isinstance(body, dict):
             return NOT_AN_OBJECT
-        service = self._service_for(body)
+        model = body.get("model")
+        if not isinstance(model, str) or not model:
+            return MODEL_REQUIRED
+        service = self._services.get(model)
         if service is None:
             return NO_SUCH_MODEL
         return service.stream(body) if body.get("stream") is True else service.complete(body)
-
-    def _service_for(self, body: dict) -> ChatService | None:
-        model = body.get("model")
-        if not isinstance(model, str):
-            return None
-        return self._services.get(model)
 
     def _health(self) -> Reply:
         return Reply(OK_STATUS, {}, {"status": "ok"})
 
     def _models(self) -> Reply:
-        models = [{"id": name, "object": "model", "owned_by": "polyagent-inference"} for name in self._services]
-        return Reply(OK_STATUS, {}, {"object": "list", "data": models})
+        return Reply(OK_STATUS, {}, {"object": "list", "data": [self._entry(name) for name in self._services]})
+
+    def _model(self, name: str) -> Reply:
+        if name not in self._services:
+            return NO_SUCH_MODEL
+        return Reply(OK_STATUS, {}, self._entry(name))
+
+    def _entry(self, name: str) -> dict:
+        return {"id": name, "object": "model", "created": self._created, "owned_by": OWNER}
 
     def _plans(self) -> Reply:
         plans = {name: describe(service.plan, service.engine) for name, service in self._services.items()}

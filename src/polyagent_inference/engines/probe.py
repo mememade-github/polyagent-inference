@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Callable
 
 from ..core.primitives import ImageInput
@@ -72,7 +73,12 @@ def shown(text: str) -> str:
 
 def refused_for(status: int, answer: object, reason: str) -> bool:
     """The engine refused the request (HTTP 400) and its answer gives `reason`, not some other refusal."""
-    return status == REFUSED_STATUS and reason in str(answer)
+    if status != REFUSED_STATUS:
+        return False
+    if isinstance(answer, dict):
+        error = answer.get("error", answer)
+        answer = error.get("message") if isinstance(error, dict) else error
+    return isinstance(answer, str) and reason in answer
 
 
 def guarded(name: str, check: Callable[[ProbeTarget], ProbeResult]) -> Callable[[ProbeTarget], ProbeResult]:
@@ -87,10 +93,14 @@ def guarded(name: str, check: Callable[[ProbeTarget], ProbeResult]) -> Callable[
 
 def matches_schema(text: str) -> bool:
     try:
-        parsed = json.loads(text)
-    except ValueError:
+        parsed = json.loads(text, parse_float=Decimal)
+    except (ValueError, InvalidOperation):
         return False
-    return isinstance(parsed, dict) and set(parsed) == set(SCHEMA_KEYS)
+    if not isinstance(parsed, dict) or parsed.keys() != set(SCHEMA_KEYS):
+        return False
+    count = parsed["count"]
+    is_integer = type(count) is int or (isinstance(count, Decimal) and count == count.to_integral_value())
+    return isinstance(parsed["name"], str) and is_integer
 
 
 def script_grammar() -> str:

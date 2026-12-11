@@ -104,6 +104,8 @@ pai measure PROFILE --url http://127.0.0.1:8100 --concurrency 1,4,8 --requests 2
                                     # each request's of a new colour, so the engine caches none of them;
                                     # a level above the profile's serving.images.in_flight is refused first;
                                     # measure and evaluate refuse --extra with n other than 1 (one choice is read)
+                                    # or with tools or tool_choice (a tool call carries no text to time or grade);
+                                    # a stream that ends without [DONE] or a finish_reason counts as a failed request
 pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --out RUN.jsonl [--against EARLIER.jsonl] \
     [--without script_guard] [--no-temperature]
                                     # multiple-choice accuracy; RUN.jsonl keeps id, letter and right or wrong only
@@ -143,13 +145,16 @@ names a non-internal network; then it is published on the host at
 `http://127.0.0.1:8100`.
 
 **Choosing a bundled Qwen4 profile.** `parallel` is the engine's cap on
-running requests; the operating point is the highest concurrency at which a
-`measure` sweep still meets your latency bound. With first token p99 1 s and
+running requests; the operating point is the level `measure` names as
+`best_concurrency`: among the levels of a sweep that met your latency bound
+(`--slo-ttft-p99`, `--slo-tpot-p99`; a level with a failed request meets
+none), the one with the highest throughput. With first token p99 1 s and
 50 ms per output token, each bundled profile met the bound up to its own
 `parallel`; the measured figures, and what was seen above each `parallel`, are in
 [knowledge/operations/memory-and-concurrency.md](knowledge/operations/memory-and-concurrency.md).
 `qwen4-rtx5090-chat` leaves the card's other services room (26.0 of 31.8 GB,
-16 sequences). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 48
+16 sequences; measured with those services stopped, so 16 with them running
+is unconfirmed). `qwen4-rtx5090-dedicated-chat` takes the card (29.4 GB, 48
 sequences) and gives the most throughput under load.
 `qwen4-rtx5090-dedicated-mtp-chat` (29.0 GB, MTP, 12 sequences) is the fastest
 for one request at a time; above 12 requests queue.

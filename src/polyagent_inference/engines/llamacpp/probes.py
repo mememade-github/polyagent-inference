@@ -83,8 +83,9 @@ def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
     return script_grammar_result(_chat(target, SCRIPT_PROMPT, {"grammar": script_grammar()}))
 
 
-# tool_calls, tools_with_response_format: see `tool_probes.py`. The server reads no model name.
-TOOLS = ToolProbes(None)
+# tool_calls, tools_with_response_format: see `tool_probes.py`. The server reads no model name, and refuses tools
+# with `response_format` (L14).
+TOOLS = ToolProbes(None, "Cannot use response_format or json_schema with tools.")
 # logprobs, choices: see `output_probes.py`.
 OUTPUT = OutputProbes(None)
 

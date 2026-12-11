@@ -6,7 +6,7 @@ from typing import Mapping
 from ..core.engine import Capability, ChatRequest, LaunchPatch, Lowering
 from ..core.primitives import Choices, Constraint, LogProbs, ToolCalls, Weights
 
-RESPONSE_KEYS = ("id", "object", "created", "choices", "usage")
+RESPONSE_KEYS = ("id", "object", "created", "system_fingerprint", "choices", "usage")
 IDENTIFY_TIMEOUT_SECONDS = 30
 HEALTH_PATH = "/health"
 # Where an engine reads the log-probabilities it returns, relative to a token mask: the `taken` limit of a declaration.
@@ -70,9 +70,9 @@ def request_lowering(capability: Capability, fields: Mapping[str, object]) -> Lo
     return Lowering(capability, request=fields, guarantee=capability.guarantee)
 
 
-def json_schema_field(schema: object) -> dict:
-    return {"response_format": {"type": "json_schema",
-                                "json_schema": {"name": "response", "strict": True, "schema": schema}}}
+def json_schema_field(json_schema: object) -> dict:
+    """The caller's `json_schema` object as it came (ARCHITECTURE.md section 7)."""
+    return {"response_format": {"type": "json_schema", "json_schema": json_schema}}
 
 
 JSON_FORMAT_FIELDS = {

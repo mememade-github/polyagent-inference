@@ -128,7 +128,19 @@ def test_rejected_request_is_400(gateway, sent):
 
 
 def test_unknown_model_is_404(gateway, sent):
-    assert post(gateway, {"model": ["tiny-chat"]}).status == 404
+    reply = post(gateway, {"model": "other-chat"})
+    assert (reply.status, reply.body["error"]["code"]) == (404, "model_not_found")
+
+
+@pytest.mark.parametrize("model", [["tiny-chat"], 5, ""])
+def test_a_model_that_is_not_a_name_is_400(gateway, sent, model):
+    reply = post(gateway, {"model": model})
+    assert (reply.status, reply.body["error"]["param"]) == (400, "model")
+
+
+def test_a_missing_model_is_400(gateway, sent):
+    reply = gateway.post(COMPLETIONS_PATH, json.dumps({"messages": REQUEST["messages"]}).encode("utf-8"))
+    assert (reply.status, reply.body["error"]["param"]) == (400, "model")
 
 
 @pytest.fixture
@@ -206,6 +218,80 @@ def test_other_content_parts_are_rejected(gateway, sent, part):
     assert reply.body["error"]["param"] == "messages[0].content[0]"
 
 
+# The caller's JSON schema request reaches the engine as given (ARCHITECTURE.md section 7).
+
+CALLER_SCHEMA = {"name": "caller_name", "description": "A colour.", "strict": False, "schema": {"type": "object"}}
+
+
+def test_a_json_schema_reaches_the_engine_as_given(gateway, sent):
+    post(gateway, {"response_format": {"type": "json_schema", "json_schema": CALLER_SCHEMA}})
+    assert sent[0]["response_format"] == {"type": "json_schema", "json_schema": CALLER_SCHEMA}
+
+
+def test_an_absent_strict_stays_absent(gateway, sent):
+    post(gateway, {"response_format": {"type": "json_schema", "json_schema": {"name": "n", "schema": {}}}})
+    assert sent[0]["response_format"]["json_schema"] == {"name": "n", "schema": {}}
+
+
+def test_a_json_schema_without_a_name_is_refused(gateway, sent):
+    reply = post(gateway, {"response_format": {"type": "json_schema", "json_schema": {"schema": {}}}})
+    assert (reply.status, reply.body["error"]["param"], sent) == (400, "response_format.json_schema.name", [])
+
+
+def test_include_usage_that_is_not_a_boolean_is_refused(gateway, sent):
+    reply = post(gateway, {"stream": True, "stream_options": {"include_usage": "bad"}})
+    assert (reply.status, reply.body["error"]["param"]) == (400, "stream_options.include_usage")
+
+
+def test_store_true_is_refused_because_nothing_is_stored(gateway, sent):
+    reply = post(gateway, {"store": True})
+    assert (reply.status, reply.body["error"]["param"], "nothing is stored" in reply.body["error"]["message"]) == (
+        400, "store", True)
+
+
+@pytest.mark.parametrize("store", [{"store": False}, {"store": None}, {}])
+def test_store_false_null_or_absent_is_accepted_and_not_sent(gateway, sent, store):
+    assert (post(gateway, store).status, "store" in sent[0]) == (200, False)
+
+
+@pytest.mark.parametrize("value", [0, 1, "true"])
+def test_store_with_other_values_is_refused(gateway, sent, value):
+    reply = post(gateway, {"store": value})
+    assert (reply.status, reply.body["error"]["param"], "must be false or null" in reply.body["error"]["message"]) == (
+        400, "store", True)
+
+
+# The developer role: passed on to a release that renders it, sent as system to one that does not.
+
+DEVELOPER_MESSAGES = [{"role": "developer", "content": "Be brief."}, {"role": "user", "content": "hi"}]
+
+
+def test_a_developer_message_passes_to_a_release_that_renders_it(gateway, sent):
+    post(gateway, {"messages": DEVELOPER_MESSAGES})
+    assert sent[0]["messages"][0]["role"] == "developer"
+
+
+@pytest.fixture
+def no_developer(services, monkeypatch):
+    monkeypatch.setattr(services["tiny-chat"].engine, "renders_developer", lambda: False)
+
+
+def test_a_developer_message_goes_as_system_to_a_release_that_drops_it(gateway, sent, no_developer):
+    post(gateway, {"messages": DEVELOPER_MESSAGES})
+    assert sent[0]["messages"][0] == {"role": "system", "content": "Be brief."}
+
+
+def test_the_report_says_a_developer_message_went_as_system(gateway, sent, no_developer):
+    caller = post(gateway, {"messages": DEVELOPER_MESSAGES}).body["polyagent"]["caller"]
+    assert {"field": "messages", "role": "developer", "sent_as": "system"}.items() <= caller[-1].items()
+
+
+def test_the_engine_fingerprint_is_passed_on(gateway, monkeypatch):
+    answer = {**ENGINE_ANSWER, "system_fingerprint": "b13043-6606b17dd"}
+    monkeypatch.setattr(chat, "request_json", lambda *arguments, **options: (200, answer))
+    assert post(gateway).body["system_fingerprint"] == "b13043-6606b17dd"
+
+
 def test_body_that_is_not_an_object_is_400(gateway):
     assert gateway.post(COMPLETIONS_PATH, b"[1]").status == 400
 
@@ -238,6 +324,25 @@ def test_health_page_answers_ok(server):
 
 def test_models_page_lists_the_profile(server):
     assert [model["id"] for model in json.loads(http(server, "GET", "/v1/models")[2])["data"]] == ["tiny-chat"]
+
+
+def test_a_model_entry_carries_created(server):
+    assert isinstance(json.loads(http(server, "GET", "/v1/models")[2])["data"][0]["created"], int)
+
+
+def test_a_served_model_has_its_own_page(server):
+    assert json.loads(http(server, "GET", "/v1/models/tiny-chat")[2]) == json.loads(
+        http(server, "GET", "/v1/models")[2])["data"][0]
+
+
+def test_a_model_no_profile_serves_has_no_page(server):
+    status, _, body = http(server, "GET", "/v1/models/other-chat")
+    assert (status, json.loads(body)["error"]["code"]) == (404, "model_not_found")
+
+
+def test_the_plan_lists_only_the_response_formats_the_request_schema_accepts(server):
+    fields = json.loads(http(server, "GET", "/polyagent/plan")[2])["tiny-chat"]["caller_fields"]
+    assert [accepted["via"] for accepted in fields["response_format"]] == ["response_format"]
 
 
 def test_plan_page_shows_the_technique_domain(server):
@@ -282,3 +387,64 @@ def test_stream_over_http_ends_with_done(server, monkeypatch):
 def test_switched_off_guard_still_counts_what_got_through(gateway, sent):
     reply = post(gateway, {"polyagent": {"techniques": {"script_guard": False}}})
     assert reply.body["polyagent"]["checks"] == [{"check": "script_count", "count": 1}]
+
+
+# A stream is complete only with its [DONE] mark and a finish_reason for every choice it opened; otherwise the caller
+# gets one error event and no [DONE] (ARCHITECTURE.md sections 7 and 8).
+
+def engine_chunk(index: int = 0, content: str = "a", finish: str | None = None, **extra) -> bytes:
+    body = {"id": "c1", "object": "chat.completion.chunk", "created": 1,
+            "choices": [{"index": index, "delta": {"content": content}, "finish_reason": finish}], **extra}
+    return f"data: {json.dumps(body)}\n\n".encode("utf-8")
+
+
+USAGE = (b'data: {"id": "c1", "object": "chat.completion.chunk", "created": 1, "choices": [], '
+         b'"usage": {"completion_tokens": 2}}\n\n')
+DONE = b"data: [DONE]\n\n"
+ENGINE_ERROR = {"error": {"message": "engine core died", "type": "InternalServerError", "code": 500}}
+
+
+def streamed(gateway, monkeypatch, engine_stream: bytes) -> list[str]:
+    monkeypatch.setattr(chat, "open_stream", lambda url, body, timeout=600: io.BytesIO(engine_stream))
+    return [event.decode("utf-8") for event in post(gateway, {"stream": True}).body]
+
+
+def last_error(events: list[str]) -> dict:
+    return json.loads(events[-1][len("data:"):])["error"]
+
+
+@pytest.mark.parametrize("engine_stream", [
+    engine_chunk(),                                                         # ends after a delta
+    engine_chunk() + engine_chunk(finish="stop") + USAGE,                   # ends after usage, before [DONE]
+    engine_chunk() + USAGE + DONE,                                          # [DONE] without a finish_reason
+    engine_chunk(0, finish="stop") + engine_chunk(1) + DONE,                # one of two choices unfinished
+], ids=["after-delta", "after-usage", "done-without-finish", "one-choice-unfinished"])
+def test_an_incomplete_stream_ends_with_the_gateways_error_event(gateway, monkeypatch, engine_stream):
+    events = streamed(gateway, monkeypatch, engine_stream)
+    assert (last_error(events)["code"], DONE.decode() in events) == ("engine_stream_ended_early", False)
+
+
+def test_the_error_event_carries_what_the_checks_counted(gateway, monkeypatch):
+    events = streamed(gateway, monkeypatch, engine_chunk(content="\u4e2d"))
+    assert last_error(events)["polyagent"]["checks"] == [{"check": "script_count", "count": 1}]
+
+
+def test_an_engine_error_event_is_passed_on_as_the_last_event(gateway, monkeypatch):
+    events = streamed(gateway, monkeypatch, engine_chunk() + f"data: {json.dumps(ENGINE_ERROR)}\n\n".encode() + DONE)
+    assert (json.loads(events[-1][len("data:"):]), len(events)) == (ENGINE_ERROR, 2)
+
+
+def test_a_stream_cut_by_the_connection_ends_with_the_gateways_error_event(gateway, monkeypatch):
+    class Cut(io.BytesIO):
+        def __iter__(self):
+            yield engine_chunk()
+            raise ConnectionResetError("reset by peer")
+
+    monkeypatch.setattr(chat, "open_stream", lambda url, body, timeout=600: Cut())
+    events = [event.decode("utf-8") for event in post(gateway, {"stream": True}).body]
+    assert "reset by peer" in last_error(events)["message"]
+
+
+def test_a_complete_stream_passes_the_engine_fingerprint(gateway, monkeypatch):
+    events = streamed(gateway, monkeypatch, engine_chunk(finish="stop", system_fingerprint="b13043-6606b17dd") + DONE)
+    assert json.loads(events[0][len("data:"):])["system_fingerprint"] == "b13043-6606b17dd"

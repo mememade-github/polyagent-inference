@@ -4,7 +4,7 @@ The llama.cpp adapter serves release b13043, the newest build tag with a server 
 
 ## Premises
 
-- Image `ghcr.io/ggml-org/llama.cpp:server-b13043@sha256:fd349ea1…` (L7); facts L1 to L18 and the observations under them in ARCHITECTURE.md section 13; declarations in section 5.
+- Image `ghcr.io/ggml-org/llama.cpp:server-b13043@sha256:fd349ea1…` (L7); facts L1 to L18, L20 to L24 and the observations under them in ARCHITECTURE.md section 13; declarations in section 5.
 - Profile `example-chat`: Qwen2.5-0.5B-Instruct Q4_K_M (GGUF), CPU, 8 CPUs, 16 GB, context 4,096 with `parallel` 2 (each slot 4,096 tokens), `script_guard` `forbid` Han, Hiragana, Katakana.
 
 ## Options
@@ -35,7 +35,8 @@ The regex constraint: [../api/chat-completions.md](../api/chat-completions.md). 
 - The probes `tool_choice_required`, `tool_choice_function` and `parallel_tool_calls_false`, run against this engine as a check of the refusals, failed: no call at the length limit for the first two, two calls for the third.
 - Round 10, local (the product's `up`, `probe`, `serve` on the change adding `logprobs` and `n`): all nine probes passed, `logprobs` and `choices` included. Through the gateway: `logprobs` with the mask on reported `taken` "before the token mask"; `top_logprobs` 21 and `top_logprobs` alone got `unsupported_field`; `n` 2 with the guard off counted 34 and 32 Han letters, one check per choice, streamed and not; `n` 3 over `parallel` 2 and an image part were refused before the engine.
 - Requests over a limit, through the gateway: a 6,030-token prompt over the 4,096-token slot got engine HTTP 400 (`exceed_context_size_error`), returned as `engine_rejected`; `max_tokens` 1,000,000 was not refused (HTTP 200, `finish_reason` `stop`).
+- Round 16, local ([../operations/measurement.md](../operations/measurement.md)): the JSON schema variants, `developer`, text parts and `system_fingerprint` (L20 to L23); stopped while it streamed, the server sent its own error event (L24), which the gateway passed on without `[DONE]`; killed, the gateway sent `engine_stream_ended_early`. All nine probes passed, `tools_with_response_format` on the engine's refusal text.
 
 ## Sources
 
-- ARCHITECTURE.md sections 4.4, 5, 12, 13 (L1 to L18).
+- ARCHITECTURE.md sections 4.4, 5, 12, 13 (L1 to L18, L20 to L24).

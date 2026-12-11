@@ -320,6 +320,8 @@ def _field_problem(run: Run, capability: Capability, spec: FieldSpec) -> str | N
         return f"{capability.label()}: phase {phase.value} not available"
     if not meets(capability.guarantee, spec.need):
         return f"{capability.label()}: guarantee too weak"
+    if spec.kinds and not spec.kinds & set(capability.limits.get("kinds", ())):
+        return f"{capability.label()}: carries no kind the request schema accepts ({', '.join(sorted(spec.kinds))})"
     return None
 
 

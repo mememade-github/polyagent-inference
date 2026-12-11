@@ -17,11 +17,13 @@ LOGPROBS_FIELD_NAMES = ("logprobs", "top_logprobs")
 TOP_LOGPROBS_RANGE = (0, 20)          # the standard's bound, the same on every engine
 SAMPLING_FIELD_NAMES = ("temperature", "top_p", "presence_penalty", "frequency_penalty", "seed", "stop",
                         "max_tokens", "max_completion_tokens")
+# The constraint kinds `response_format` accepts; `text` asks for none.
+RESPONSE_FORMAT_KINDS = frozenset({"json_object", "json_schema"})
 # Standard field -> what it becomes. The planner uses this to decide which fields a plan accepts.
 FIELDS: dict[str, FieldSpec] = {
     **{name: FieldSpec(Sampling) for name in SAMPLING_FIELD_NAMES},
     "logit_bias": FieldSpec(TokenBias),
-    "response_format": FieldSpec(Constraint, Guarantee.HARD, Phase.ANSWER),
+    "response_format": FieldSpec(Constraint, Guarantee.HARD, Phase.ANSWER, RESPONSE_FORMAT_KINDS),
     "reasoning_effort": FieldSpec(Reasoning),
     **{name: FieldSpec(ToolCalls) for name in TOOL_FIELD_NAMES},
     **{name: FieldSpec(LogProbs) for name in LOGPROBS_FIELD_NAMES},
@@ -56,6 +58,7 @@ def normalize(body: object) -> Normalized:
     if not isinstance(body, dict):
         raise reject("body", "must be a JSON object")
     _check_field_names(body)
+    _check_store(body)
     request = ChatRequest(model=_model(body), messages=_messages(body), stream=_stream(body),
                           stream_options=_stream_options(body))
     caller = [*_sampling(body), *_token_bias(body), *_response_format(body), *_reasoning(body), *_tools(body),
@@ -67,6 +70,14 @@ def _check_field_names(body: dict) -> None:
     unknown = sorted(set(body) - set(FIELDS) - GATEWAY_FIELDS - IGNORED_FIELDS)
     if unknown:
         raise reject(unknown[0], "unknown field")
+
+
+def _check_store(body: dict) -> None:
+    """Accept false or null because the gateway does not store completions."""
+    store = body.get("store")
+    if store is None or store is False:
+        return
+    raise reject("store", "must be false or null: nothing is stored")
 
 
 def _model(body: dict) -> str:
@@ -84,12 +95,12 @@ def _messages(body: dict) -> tuple:
 
 
 def _message(index: int, message: object) -> dict:
-    """A message with a role of system, user, assistant or tool and its content as one string."""
+    """A message with a role of system, developer, user, assistant or tool and its content as one string."""
     where = f"messages[{index}]"
     role = message.get("role") if isinstance(message, dict) else None
     read = MESSAGE_READERS.get(role) if isinstance(role, str) else None
     if read is None:
-        raise reject(where, "must have a role of system, user, assistant or tool")
+        raise reject(where, "must have a role of system, developer, user, assistant or tool")
     return read(where, message)
 
 
@@ -146,8 +157,8 @@ def _require_message_keys(where: str, message: dict, keys: set[str]) -> None:
         raise reject(where, f"may have only the keys {sorted(keys)} for its role")
 
 
-MESSAGE_READERS = {"system": _text_message, "user": _user_message, "assistant": _assistant_message,
-                   "tool": _tool_message}
+MESSAGE_READERS = {"system": _text_message, "developer": _text_message, "user": _user_message,
+                   "assistant": _assistant_message, "tool": _tool_message}
 
 
 def _content(where: str, content: object) -> str:
@@ -180,6 +191,8 @@ def _stream_options(body: dict) -> dict | None:
         return None
     if not isinstance(options, dict) or set(options) - {"include_usage"}:
         raise reject("stream_options", "only include_usage is supported")
+    if not isinstance(options.get("include_usage", False), bool):
+        raise reject("stream_options.include_usage", "must be a boolean")
     return options
 
 
@@ -289,11 +302,15 @@ def _json_object_format(value: dict) -> Constraint:
 
 
 def _json_schema_format(value: dict) -> Constraint:
+    """The caller's `json_schema` object goes to the engine as given: `name`, which the standard requires (the vLLM
+    build refused a schema without it, D50), `schema`, and `description` and `strict` when given."""
     _require_keys(value, {"type", "json_schema"})
     inner = value["json_schema"]
     if not isinstance(inner, dict) or set(inner) - JSON_SCHEMA_KEYS or not isinstance(inner.get("schema"), dict):
         raise reject("response_format", "json_schema must hold a schema object")
-    return Constraint("json_schema", inner["schema"], Phase.ANSWER)
+    if not isinstance(inner.get("name"), str) or not inner["name"]:
+        raise reject("response_format.json_schema.name", "is required, a non-empty string")
+    return Constraint("json_schema", dict(inner), Phase.ANSWER)
 
 
 def _require_keys(value: dict, keys: set[str]) -> None:

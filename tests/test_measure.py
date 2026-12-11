@@ -10,6 +10,7 @@ import pytest
 
 from polyagent_inference import cli
 from polyagent_inference.api import chat
+from polyagent_inference.http import EventStream
 from polyagent_inference.measure import choice, load
 from polyagent_inference.measure.choice import Graded, compare, read_letter
 from polyagent_inference.measure.figures import percentile
@@ -102,8 +103,15 @@ def test_switched_off_guard_still_reports_its_count(server, engine_streams, caps
     assert level["checks"]["script_count"]["count"] == 2
 
 
+def events(*chunks: dict, done: bool = True) -> EventStream:
+    """A scripted stream of `chunks`, ended with `[DONE]` unless `done` is false."""
+    text = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + ("data: [DONE]\n\n" if done else "")
+    return EventStream(io.BytesIO(text.encode("utf-8")))
+
+
 def test_an_answer_without_a_report_has_no_check_fields():
-    answer = read_answer([{"choices": [{"delta": {"content": "a"}}], "usage": {"completion_tokens": 1}}], 0, lambda: 1)
+    answer = read_answer(events({"choices": [{"delta": {"content": "a"}, "finish_reason": "stop"}],
+                                 "usage": {"completion_tokens": 1}}), 0, lambda: 1)
     assert "checks" not in level_report(1, [answer], 1.0)
 
 
@@ -117,7 +125,7 @@ SCRIPTED = [{"choices": [{"delta": {"content": "a"}}]}, {"choices": [{"delta": {
 @pytest.fixture
 def scripted() -> Answer:
     times = iter([10.5, 10.6, 10.9, 11.0])
-    return read_answer(SCRIPTED, 10.0, lambda: next(times))
+    return read_answer(events(*SCRIPTED), 10.0, lambda: next(times))
 
 
 def test_time_to_first_token_is_the_first_text_chunk(scripted):
@@ -137,7 +145,38 @@ def test_level_takes_the_p99_of_all_gaps(scripted):
 
 
 def test_a_stream_without_usage_is_an_error():
-    assert read_answer([{"choices": [{"delta": {"content": "a"}}]}], 0, lambda: 1).error is not None
+    assert read_answer(events({"choices": [{"delta": {"content": "a"}, "finish_reason": "stop"}]}), 0,
+                       lambda: 1).error == "the stream carried no usage record"
+
+
+# A stream that did not complete is a failed request, usage record or not.
+
+TEXT_CHUNK = {"choices": [{"index": 0, "delta": {"content": "a"}, "finish_reason": None}]}
+FINISHED_CHUNK = {"choices": [{"index": 0, "delta": {"content": "b"}, "finish_reason": "stop"}]}
+USAGE_CHUNK = {"choices": [], "usage": {"completion_tokens": 2}}
+
+
+def test_a_stream_that_ends_after_a_delta_is_an_error():
+    assert "without its [DONE] mark" in read_answer(events(TEXT_CHUNK, done=False), 0, lambda: 1).error
+
+
+def test_a_stream_that_ends_after_its_usage_but_before_done_is_an_error():
+    answer = read_answer(events(TEXT_CHUNK, FINISHED_CHUNK, USAGE_CHUNK, done=False), 0, lambda: 1)
+    assert "without its [DONE] mark" in answer.error
+
+
+def test_done_without_a_finish_reason_is_an_error():
+    assert "ended without a finish_reason" in read_answer(events(TEXT_CHUNK, USAGE_CHUNK), 0, lambda: 1).error
+
+
+def test_an_error_event_is_an_error():
+    error = {"error": {"message": "engine core died", "code": 500}}
+    assert "engine core died" in read_answer(events(TEXT_CHUNK, error), 0, lambda: 1).error
+
+
+def test_a_level_counts_an_incomplete_stream_as_failed():
+    answer = read_answer(events(TEXT_CHUNK, FINISHED_CHUNK, USAGE_CHUNK, done=False), 0, lambda: 1)
+    assert level_report(1, [answer], 1.0)["errors"] == 1
 
 
 def test_percentile_is_the_nearest_rank():
@@ -253,6 +292,11 @@ def evaluated(questions, capsys, *options: str) -> dict:
     cli.main(["evaluate", "example-chat", "--url", "http://gateway.invalid", "--model", "m",
               "--questions", str(questions), *options])
     return json.loads(capsys.readouterr().out)
+
+
+def test_evaluation_counts_a_cut_response_body_per_question(cut_stream, questions, capsys):
+    cli.main(["evaluate", "example-chat", "--url", cut_stream, "--model", "m", "--questions", str(questions)])
+    assert json.loads(capsys.readouterr().out)["errors"] == len(QUESTIONS)
 
 
 def test_evaluation_reports_accuracy(questions, answering_b, capsys):
@@ -451,3 +495,26 @@ def test_more_than_one_choice_is_refused_before_any_request(command, more, extra
 def test_one_choice_given_explicitly_is_kept():
     parser = add_options(argparse.ArgumentParser(), MEASURE)
     assert parser.parse_args(["--url", "http://g:1", "--extra", '{"n": 1}']).extra == {"n": 1}
+
+
+@pytest.mark.parametrize("command, more", [("measure", []), ("evaluate", ["--questions", "/absent.jsonl"])])
+@pytest.mark.parametrize("extra", ['{"tools": []}', '{"tool_choice": "auto"}'])
+def test_tools_are_refused_before_any_request(command, more, extra, sent_requests, capsys):
+    with pytest.raises(SystemExit) as caught:
+        cli.main([command, "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--extra", extra, *more])
+    assert (caught.value.code != 0, "is refused" in capsys.readouterr().err, sent_requests) == (True, True, [])
+
+
+# Through the gateway: an engine stream that ends early makes a failed request.
+
+def test_a_stream_the_engine_cut_short_is_a_failed_request(server, monkeypatch, capsys):
+    cut = ENGINE_STREAM[:-len(b"data: [DONE]\n\n")]
+    monkeypatch.setattr(chat, "open_stream", lambda url, body, timeout=600: io.BytesIO(cut))
+    assert measured(server, capsys, "--no-warmup")["levels"][0]["errors"] == 2
+
+
+@pytest.mark.parametrize("reply", [{"choices": [{"message": {"content": "B"}, "finish_reason": None}]},
+                                   {"choices": [{"finish_reason": "stop"}]}, {"choices": []}])
+def test_an_answer_that_is_not_a_complete_completion_is_a_failed_question(questions, monkeypatch, capsys, reply):
+    monkeypatch.setattr(choice, "request_json", lambda method, url, body=None, timeout=600: (200, reply))
+    assert evaluated(questions, capsys)["errors"] == len(QUESTIONS)

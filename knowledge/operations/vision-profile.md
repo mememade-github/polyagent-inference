@@ -50,6 +50,7 @@ Text at concurrency 32 (512 tokens) beside capped 2048×2048 images, a new one e
 - 0 errors among text and served images; text first-token p99 per minute stayed within 417 to 713 ms in every run. At most one request waited in the engine; lowest free GPU memory 1,250 MiB; 0 engine error lines.
 - The container's anonymous memory rose once from 4.1 to 8.1 GiB over the first eight minutes of images, then stayed at 8.1 to 8.2 GiB through the 52 minutes that followed (shared memory 32.1 GiB throughout): D35.
 - The same load with the bound out of effect (`in_flight` 1000): D35, the engine core killed at the memory limit after 12.5 minutes.
+- Round 16, the profile as bundled (`in_flight` 1), the gateway-audit tree: while one capped red image request streamed (0.03 to 3.94 s, answer "Colour: Red"), a second image request sent at 1.39 s got HTTP 429 `images_in_flight` with `Retry-After: 1` in 3 ms, and a text request sent at the same moment got HTTP 200 in 0.48 s; all twenty-one probes passed.
 
 ## Open questions
 

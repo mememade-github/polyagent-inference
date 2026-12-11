@@ -38,6 +38,9 @@ BIAS_LIMITS = {"max_entries": MAX_BIAS_ENTRIES}
 # below the 8.0 budget (8,192 MiB).
 MEMORY_OUTSIDE_FRACTION_GB = 1.7
 
+# A `developer` message is dropped from the prompt of the Qwen2.5 model, not rendered like a system one (S20).
+RENDERS_DEVELOPER = False
+
 # The `qwen` tool-call parser (S10); `parallel_tool_calls: false` is ignored with it (S11).
 TOOL_PARSER = {"--tool-call-parser": "qwen"}
 TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,)}
