@@ -23,7 +23,7 @@ A title, a summary of two or three sentences, then:
 - `## Open questions`, when there are any.
 - `## Sources`.
 
-A page states what an agent or operator needs to decide the next action, at most about 70 lines. It tells no story of how the work went; one-time history belongs in commit messages. Each statement has one home: link to the page that holds it instead of repeating it. Links are relative markdown links.
+A page states what an agent or operator needs to decide the next action. It tells no story of how the work went; one-time history belongs in commit messages. Each statement has one home: link to the page that holds it instead of repeating it. Links are relative markdown links.
 
 ## Workflows
 
