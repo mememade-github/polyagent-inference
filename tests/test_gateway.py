@@ -171,6 +171,20 @@ def test_stream_engine_error_becomes_502(gateway, monkeypatch):
     assert post(gateway, {"stream": True}).status == 502
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_partial_engine_http_body_gets_an_engine_failure(gateway, monkeypatch, stream):
+    class PartialBody(io.BytesIO):
+        def read(self, *args):
+            raise http_client.IncompleteRead(b'{"error":', 17)
+
+    def cut_reply(request, **options):
+        raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, PartialBody())
+
+    monkeypatch.setattr(urllib.request, "urlopen", cut_reply)
+    reply = post(gateway, {"stream": stream})
+    assert (reply.status, reply.body["error"]["code"]) == (502, "engine_failure")
+
+
 # Engine answers the caller did not cause, and ones it did.
 
 def test_engine_refusal_keeps_status_400(gateway, monkeypatch):
@@ -427,6 +441,16 @@ def test_an_incomplete_stream_ends_with_the_gateways_error_event(gateway, monkey
 def test_the_error_event_carries_what_the_checks_counted(gateway, monkeypatch):
     events = streamed(gateway, monkeypatch, engine_chunk(content="\u4e2d"))
     assert last_error(events)["polyagent"]["checks"] == [{"check": "script_count", "count": 1}]
+
+
+def test_a_non_object_engine_event_ends_the_stream_with_an_error(gateway, monkeypatch):
+    events = streamed(gateway, monkeypatch, engine_chunk() + b"data: 5\n\n" + DONE)
+    assert last_error(events)["code"] == "engine_stream_ended_early"
+
+
+def test_a_null_error_field_on_a_completion_chunk_allows_the_stream_to_finish(gateway, monkeypatch):
+    events = streamed(gateway, monkeypatch, engine_chunk(finish="stop", error=None) + DONE)
+    assert events[-1] == DONE.decode()
 
 
 def test_an_engine_error_event_is_passed_on_as_the_last_event(gateway, monkeypatch):

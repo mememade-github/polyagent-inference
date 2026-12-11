@@ -104,7 +104,9 @@ class EventStream:
             self.ending.done = True
             return None
         chunk = json.loads(payload)
-        if "error" in chunk:
+        if not isinstance(chunk, dict):
+            raise ValueError("expected a JSON object in the engine event")
+        if chunk.get("error") is not None:
             self.ending.error = chunk
             return None
         self.ending.take(chunk)

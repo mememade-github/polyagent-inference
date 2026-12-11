@@ -18,9 +18,9 @@ passes tool calls through where the engine release declares them for the
 model, and reports what it applied; `measure` and `evaluate` measure speed and
 multiple-choice accuracy against the gateway or an engine. Bundled profiles:
 `example-chat` (llama.cpp on CPU), `example-sglang-chat` (SGLang on one GPU)
-and three for Qwen4-35B-A3B with vLLM on one RTX 5090: a card shared with
-other services, a card of its own, and a card of its own with MTP speculative
-decoding. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
+and four for Qwen4-35B-A3B with vLLM on one RTX 5090. One shares the card
+with other services. The dedicated profiles serve text, text with MTP
+speculative decoding, or text and images. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).
 

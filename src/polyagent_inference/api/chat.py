@@ -5,6 +5,7 @@ import json
 import urllib.error
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
+from http.client import HTTPException
 from typing import Generator, Iterable, Iterator, Mapping
 
 from ..core.engine import ChatRequest, Engine
@@ -72,14 +73,13 @@ def engine_message(answer: object) -> str:
     return str(answer)[:MESSAGE_CHARACTERS]
 
 
-def engine_unreachable_reply(problem: OSError) -> Reply:
-    return error_reply(ENGINE_FAILURE_STATUS, "engine_failure", [f"the engine could not be reached: {problem}"])
+def engine_transport_failure(problem: Exception) -> Reply:
+    return error_reply(ENGINE_FAILURE_STATUS, "engine_failure", [f"could not read the engine response: {problem}"])
 
 
 class Events:
-    """A stream's server-sent events. They hold the engine response, and the request's place among those with images,
-    until they end or are closed; the server closes them after the last event and when the caller has gone, started
-    or not. Closing closes the engine response itself, so the engine stops before the place is released."""
+    """A stream's server-sent events. Closing them also closes the engine response and releases the image slot,
+    even if the caller left before the first event."""
 
     def __init__(self, events: Generator[bytes, None, None], held: ExitStack):
         self._events = events
@@ -159,8 +159,8 @@ class ChatService:
             return rejection_reply(rejected)
         except ImagesInFlight as busy:
             return images_in_flight_reply(busy)
-        except OSError as problem:
-            return engine_unreachable_reply(problem)
+        except (OSError, HTTPException, UnicodeDecodeError) as problem:
+            return engine_transport_failure(problem)
         if status != OK_STATUS or not isinstance(raw, dict) or not raw.get("choices"):
             return engine_failure_reply(status, raw)
         return self._answer(prepared, raw)
@@ -179,7 +179,7 @@ class ChatService:
 
     def stream(self, body: object) -> Reply:
         """A streaming request. The report arrives in the last chunk before `[DONE]`. A request with images holds its
-        place until the events end or are closed: the last chunk sent, an engine failure, or the caller gone."""
+        place until the engine stream ends or the caller disconnects."""
         try:
             prepared = self._prepare(body)
             held = self._images.take(prepared.images)
@@ -188,7 +188,10 @@ class ChatService:
         except ImagesInFlight as busy:
             return images_in_flight_reply(busy)
         with held:
-            return self._open(prepared, held)
+            try:
+                return self._open(prepared, held)
+            except (OSError, HTTPException) as problem:
+                return engine_transport_failure(problem)
 
     def _open(self, prepared: Prepared, held: ExitStack) -> Reply:
         """The engine's stream. Once it is open the events take over `held`, which then closes the engine response
@@ -196,9 +199,8 @@ class ChatService:
         try:
             response = open_stream(self.url, prepared.engine_body)
         except urllib.error.HTTPError as failure:
-            return engine_failure_reply(failure.code, decoded(failure.read().decode("utf-8", "replace")))
-        except OSError as problem:
-            return engine_unreachable_reply(problem)
+            with failure:
+                return engine_failure_reply(failure.code, decoded(failure.read().decode("utf-8", "replace")))
         held.callback(response.close)
         kept = held.pop_all()
         return Reply(OK_STATUS, prepared.header(), Events(self._events(response, prepared, kept), kept))
@@ -250,18 +252,15 @@ class ChatService:
         return checks
 
     def _events(self, response, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
-        with held:
-            yield from self._relay(EventStream(response), prepared)
-
-    def _relay(self, stream: EventStream, prepared: Prepared) -> Iterator[bytes]:
-        """Each engine chunk in the standard shape, then how the stream ended. Deltas are gathered per choice
-        `index`, so the checks of several choices never mix their text."""
+        """Relay deltas per choice and release the engine response before telling the caller the stream ended."""
+        stream = EventStream(response)
         outputs: dict[int, Output] = {}
         last: dict = {}
-        for chunk in stream:
-            last = self._standard_chunk(chunk)
-            collect(outputs, last.get("choices", ()), "delta")
-            yield _event(last)
+        with held:
+            for chunk in stream:
+                last = self._standard_chunk(chunk)
+                collect(outputs, last.get("choices", ()), "delta")
+                yield _event(last)
         yield from self._ending(stream.ending, prepared, outputs, last)
 
     def _ending(self, ending: Ending, prepared: Prepared, outputs: dict[int, Output], last: dict) -> Iterator[bytes]:

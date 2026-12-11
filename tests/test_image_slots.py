@@ -91,6 +91,12 @@ def test_a_stream_read_to_its_end_releases_its_place(gateway, held):
     assert post(gateway, IMAGE, TEXT).status == 200
 
 
+def test_an_image_can_follow_the_done_event_immediately(gateway, held):
+    events = iter(held.body)
+    next(event for event in events if event.strip() == b"data: [DONE]")
+    assert post(gateway, IMAGE, TEXT).status == 200
+
+
 def test_a_stream_closed_before_its_first_event_releases_its_place(gateway, held):
     held.body.close()
     assert post(gateway, IMAGE, TEXT).status == 200

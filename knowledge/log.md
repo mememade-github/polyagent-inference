@@ -104,3 +104,7 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-11] ingest | Gateway stream interruption and probe retests
 
 - Recorded the stream interruption and probe retests with their source snapshots in [operations/measurement.md](operations/measurement.md).
+
+## [2026-12-11] ingest | Image requests during and after a stream
+
+- Recorded the gateway run and source in [operations/measurement.md](operations/measurement.md) and the observed image and text responses in [operations/vision-profile.md](operations/vision-profile.md).

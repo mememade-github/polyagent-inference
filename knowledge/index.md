@@ -31,7 +31,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 ## Operations
 
 - [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md): the bundled text Qwen4 profiles, their `parallel` and warmed figures, what limits each above its `parallel`, GPU budget rules.
-- [operations/vision-profile.md](operations/vision-profile.md): the vision profile's budget, `parallel` and limit of requests with images in flight; its sweeps with text, small and capped images; what image callers cost text callers under each limit; the overload that killed the engine core without the limit.
+- [operations/vision-profile.md](operations/vision-profile.md): the vision profile's budget, `parallel` and limit of requests with images in flight; its sweeps with text, small and capped images; what image callers cost text callers under each limit; the overload that killed the engine core without the limit, and image admission during and after a stream.
 - [operations/launch.md](operations/launch.md): `fetch`, `up`, the volume marker, the operator's model files, the helper on the engine's network, release checks, launch faults fixed.
 - [operations/measurement.md](operations/measurement.md): `measure` (with its warm-up wave, one choice per request, no tools, a stream that did not complete counted as failed) and `evaluate` method, the slow first wave after a launch, how to read p99 and throughput per level, the latency bound, repeat noise, and the table of runs every page cites, including the round-16 vLLM stream interruption retest.
 
