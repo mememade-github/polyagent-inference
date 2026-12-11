@@ -472,6 +472,16 @@ def test_a_gguf_checkpoint_is_one_file_checked_against_its_declared_sha256(hub, 
     assert Store(tmp_path, hub=Hub(hub)).fetch(declared).read_bytes() == b"gguf"
 
 
+def test_fetch_without_a_gguf_digest_reports_the_download_and_reuse(hub, tmp_path):
+    FakeHub.files["tiny.gguf"] = b"gguf"
+    artifact = ModelArtifact("q", "gguf", "owner/Tiny-Thinker", FOLDER.revision, "tiny.gguf")
+    store = Store(tmp_path, hub=Hub(hub))
+    messages = []
+    target = store.fetch(artifact, messages.append)
+    store.fetch(artifact, messages.append)
+    assert messages[-2:] == [f"downloaded (no digest declared): {target}", f"present (no digest declared): {target}"]
+
+
 @pytest.fixture
 def mismatched_download(tmp_path):
     source = tmp_path / "source.gguf"

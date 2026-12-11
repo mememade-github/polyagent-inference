@@ -48,9 +48,8 @@ class Store:
         return self.root / "derived" / artifact.folder()
 
     def fetch(self, artifact: ModelArtifact, report: Report = silent) -> Path:
-        """The checkpoint at its pinned revision: a GGUF file checked against its declared sha256, or every file of
-        a safetensors repository checked against the hub's listing. Files already present and matching are kept.
-        Every file the path holds when this returns was checked; a listing that names no file is never used."""
+        """Fetch a GGUF, checking its digest when declared, or verify each file in a nonempty safetensors listing.
+        Keep matching files and leave local files outside the listing untouched."""
         if artifact.file:
             path = self.checkpoint_path(artifact)
             digest = Digest.sha256(artifact.sha256) if artifact.sha256 else None

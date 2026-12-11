@@ -165,18 +165,18 @@ class Hub:
         return f"{self.base_url}/{repo}/resolve/{revision}/{urllib.parse.quote(path)}"
 
     def fetch(self, url: str, path: Path, digest: Digest | None, report: Report = silent) -> None:
-        """A present file that matches is kept. Any other is downloaded beside it and replaces it only once the
-        download matches, so a file that does not match stays as it was when the download fails."""
+        """Reuse a present file when its digest matches or none was declared.
+        Replace a mismatched file only after the replacement passes verification."""
         present = path.is_file()
         if present and (digest is None or digest.matches(path)):
-            report(f"present and verified: {path}")
+            report(_file_status("present", path, digest))
             return
         self.download(url, path, digest, report)
         if present:
             report(f"replaced: {path} did not match its {digest.kind} at the pinned revision")
 
     def download(self, url: str, path: Path, digest: Digest | None, report: Report = silent) -> None:
-        """The file takes its final name only when it matches; a mismatch leaves no partial file behind."""
+        """Install the downloaded file after checking any declared digest. Discard a mismatched partial file."""
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_name(path.name + PARTIAL_SUFFIX)
         try:
@@ -187,7 +187,7 @@ class Hub:
             partial.unlink()
             raise ValueError(f"{path}: {url} does not match its {digest.kind}; the partial file was removed")
         partial.replace(path)
-        report(f"downloaded and verified: {path}")
+        report(_file_status("downloaded", path, digest))
 
     def _transfer(self, url: str, partial: Path, report: Report) -> None:
         """Continue a partial file from its size when the server answers the range; otherwise start again."""
@@ -229,6 +229,11 @@ OPENER = urllib.request.build_opener(SameHostRedirect)
 def _next_page(link: str) -> str | None:
     found = NEXT_PAGE.search(link)
     return found.group(1) if found else None
+
+
+def _file_status(action: str, path: Path, digest: Digest | None) -> str:
+    verification = "and verified" if digest is not None else "(no digest declared)"
+    return f"{action} {verification}: {path}"
 
 
 def _transfer_line(partial: Path, offset: int, resumed: bool) -> str:

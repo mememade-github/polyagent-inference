@@ -80,7 +80,7 @@ your own model data files.
 export PYTHONPATH=src
 pai() { python3 -m polyagent_inference.cli --home STORE --models-dir MODELS "$@"; }   # bash and zsh
 pai fetch PROFILE                  # when it must come first: ARCHITECTURE.md section 6;
-                                    # download the checkpoint into MODELS/<repository name>/ and check every file;
+                                    # download into MODELS/<repository name>/ and check each declared digest;
                                     # run again to continue; a file that does not match is replaced in the same run;
                                     # a folder's listing is kept, so a complete folder is checked without the network;
                                     # a token, if needed, only from HF_TOKEN; a failure names the file and its URL
