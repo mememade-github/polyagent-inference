@@ -8,7 +8,10 @@ known and its arguments parse as a JSON object with that function's required key
 - `tool_choice_required`: at least one call, every call well-formed;
 - `tool_choice_function`: at least one call, every call to the named function with arguments that are a JSON object;
 - `parallel_tool_calls_false`: one call with `false`, two or more in the `true` control (counts only);
-- `tools_with_response_format`: the engine refused the pair, or did not return both a call and schema-bound content.
+- `tools_with_response_format`: what the release was observed to do with the pair under `auto` (ARCHITECTURE.md
+  section 13): refuse it with HTTP 400 and its own refusal text (llama.cpp b13043, L14), or, where no refusal is
+  declared, keep the constraint and drop the tools: schema-bound content and no call (the vLLM build, D20; SGLang
+  v1.0.0, S12). Any other answer fails, an unrelated refusal or unrelated prose included.
 
 These are checks of form; none judges whether an argument means what the prompt asked.
 """
@@ -19,8 +22,8 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from ..http import OK_STATUS, request_json
-from .probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, REFUSED_STATUS, SCHEMA_FORMAT, ProbeError, ProbeResult,
-                    ProbeTarget, matches_schema, shown)
+from .probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, ProbeError, ProbeResult,
+                    ProbeTarget, matches_schema, refused_for, shown)
 
 TOOL_TOKENS = 1024
 WEATHER = {"type": "function", "function": {
@@ -66,9 +69,12 @@ def described(choice: Mapping[str, object]) -> str:
 
 @dataclass(frozen=True)
 class ToolProbes:
-    """The probes, for an engine that serves its model under `model` (None: the engine reads no model name)."""
+    """The probes, for an engine that serves its model under `model` (None: the engine reads no model name).
+    `combined_refusal` is the text of the release's refusal of tools with `response_format`; None when the release
+    keeps the constraint instead."""
 
     model: str | None
+    combined_refusal: str | None = None
 
     def _ask(self, target: ProbeTarget, prompt: str, fields: Mapping[str, object]) -> tuple[int, object]:
         body = {"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": TOOL_TOKENS,
@@ -114,15 +120,15 @@ class ToolProbes:
         observation = f"false: {described(single)}; true (control): {described(control)}"
         return ProbeResult("parallel_tool_calls_false", passed, observation)
 
-    # tools_with_response_format: the engine does not deliver both a call and a schema-bound answer; it refuses the
-    # pair or drops one of them.
+    # tools_with_response_format: the release's own refusal of the pair, or the constraint kept and the tools dropped.
 
     def tools_with_response_format(self, target: ProbeTarget) -> ProbeResult:
         status, answer = self._ask(target, ONE_CALL_PROMPT, {"tool_choice": "auto", "response_format": SCHEMA_FORMAT})
-        if status == REFUSED_STATUS:
-            return ProbeResult("tools_with_response_format", True, f"refused: HTTP {status} {shown(str(answer))}")
+        if self.combined_refusal is not None:
+            refused = refused_for(status, answer, self.combined_refusal)
+            return ProbeResult("tools_with_response_format", refused, f"HTTP {status} {shown(str(answer))}")
         if status != OK_STATUS or not isinstance(answer, dict):
             raise ProbeError(f"POST {CHAT_PATH} answered HTTP {status}: {shown(str(answer))}")
         choice = answer["choices"][0]
-        both = bool(calls_of(choice)) and matches_schema(choice["message"].get("content") or "")
-        return ProbeResult("tools_with_response_format", not both, f"HTTP {status}; {described(choice)}")
+        constrained = not calls_of(choice) and matches_schema(choice["message"].get("content") or "")
+        return ProbeResult("tools_with_response_format", constrained, f"HTTP {status}; {described(choice)}")

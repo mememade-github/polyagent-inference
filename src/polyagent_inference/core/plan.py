@@ -35,6 +35,7 @@ class FieldSpec:
     primitive: type
     need: Guarantee | None = None
     phase: Phase | None = None
+    kinds: frozenset[str] = frozenset()     # the kinds of the primitive the request schema accepts; empty: any
 
 
 @dataclass(frozen=True)

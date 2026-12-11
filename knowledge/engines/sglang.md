@@ -4,7 +4,7 @@ The SGLang adapter serves one release, v1.0.0, and has been run only with Qwen2.
 
 ## Premises
 
-- Image `lmsysorg/sglang:v1.0.0@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97`; facts S1 to S17 and the paragraphs of observations under them in ARCHITECTURE.md section 13; declarations in section 5.
+- Image `lmsysorg/sglang:v1.0.0@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97`; facts S1 to S17, S20 to S23 and the paragraphs of observations under them in ARCHITECTURE.md section 13; declarations in section 5.
 - Profile `example-sglang-chat`: Qwen2.5-0.5B-Instruct safetensors (commit `7ae55760`), one RTX 5090, budget 8.0 of 31.8 GB (fraction 0.198), `parallel` 4, context 4,096; `script_guard` `forbid` Han, Hiragana, Katakana. Commit `0d65a7b`, 2026-12-09.
 
 ## Options
@@ -42,12 +42,14 @@ Round 7b ([../operations/measurement.md](../operations/measurement.md)): the pro
 
 Rounds 8 and 8b ([../operations/measurement.md](../operations/measurement.md)), the product's commands on the tool-calling tree, the launch now with `--tool-call-parser qwen`; round 8b repeated `probe` and the gateway checks on the final tree with the same outcomes, and closed the echo loop ([../api/chat-completions.md](../api/chat-completions.md)): `up` until healthy 49 s, KV cache 440,626 tokens, engine process 7,946 MiB once healthy and 8,166 MiB at its peak; all eight probes passed. Through the gateway `auto`, `required`, a named function and a streamed call gave parsed calls; `none` with a history of calls and results gave a text answer; `parallel_tool_calls: false` and `tools` with `response_format` were refused before the engine; with the mask on, an argument asked in Han came back as `" Beijing Roast Duck Recipes"` (check count 0), switched off as `北京烤鸭` (count 4). `measure`, guard on, 128 tokens, 40 requests per level: 658 tokens per second at concurrency 1 and 1,608 at 4 (round 7b: 658 and 1,593), first-token median 33 / 47 ms (34 / 39).
 
+Round 16 ([../operations/measurement.md](../operations/measurement.md)), the gateway-audit tree: all ten probes passed, `tools_with_response_format` on the schema-bound answer without a call (S12). The JSON schema variants, `developer`, text parts and `system_fingerprint` (S20 to S23) straight to the engine and through the gateway, which sends a `developer` message as `system` on this release.
+
 ## Open questions
 
 - A cheaper mask route: sending 28,227 ids per request is the cost above; a launch-time mask would need the in-engine route.
 
 ## Sources
 
-- ARCHITECTURE.md sections 5, 11, 13 (S1 to S17); commit `0d65a7b`.
+- ARCHITECTURE.md sections 5, 11, 13 (S1 to S17, S20 to S23); commit `0d65a7b`.
 - Round 10 of [../operations/measurement.md](../operations/measurement.md): `logprobs`, `n` and image parts sent to the engine; rounds 12 and 14: all ten probes passed on the image input change, and `logprobs` and `n` through the gateway (ARCHITECTURE.md section 13).
 - Rounds 7b, 7c and 8 of [../operations/measurement.md](../operations/measurement.md).

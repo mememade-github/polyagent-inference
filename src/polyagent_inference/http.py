@@ -1,9 +1,11 @@
 """Minimal JSON over HTTP with the standard library."""
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
 from itertools import takewhile
 from typing import Iterator
 
@@ -12,6 +14,8 @@ EVENT_PREFIX = "data:"
 DONE_MARK = "[DONE]"
 JSON_HEADERS = {"Content-Type": "application/json"}
 OK_STATUS = 200
+# What reading a stream can raise when it is cut: the connection, the chunked framing, or a chunk that is not JSON.
+STREAM_FAILURES = (OSError, ValueError, http.client.HTTPException)
 
 
 def request_json(method: str, url: str, body: object = None, timeout: float = 600) -> tuple[int, object]:
@@ -47,11 +51,81 @@ def open_stream(url: str, body: object, timeout: float = 600):
     return urllib.request.urlopen(request, timeout=timeout)
 
 
-def stream_chunks(response) -> Iterator[dict]:
-    """The JSON chunks of a server-sent event stream, up to its `[DONE]` mark."""
-    lines = (line.decode("utf-8").strip() for line in response)
-    payloads = (line[len(EVENT_PREFIX):].strip() for line in lines if line.startswith(EVENT_PREFIX))
-    return (json.loads(payload) for payload in takewhile(lambda payload: payload != DONE_MARK, payloads))
+@dataclass
+class Ending:
+    """How a chat completion stream ended. It is complete only when its `[DONE]` mark came and every choice it opened
+    got a `finish_reason` (ARCHITECTURE.md section 7)."""
+
+    done: bool = False
+    error: dict | None = None           # an error event the stream carried; it ends the stream
+    broken: str | None = None           # why reading the stream failed
+    opened: set = field(default_factory=set)
+    finished: set = field(default_factory=set)
+
+    def take(self, chunk: dict) -> None:
+        choices = chunk.get("choices") or ()
+        self.opened.update(choice.get("index", 0) for choice in choices)
+        self.finished.update(choice.get("index", 0) for choice in choices if choice.get("finish_reason"))
+
+    def problem(self) -> str | None:
+        """Why the stream is not a complete answer, or None when it is."""
+        if self.error is not None:
+            return f"the stream carried an error: {self.error.get('error', self.error)}"
+        if self.broken:
+            return f"the stream broke: {self.broken}"
+        if not self.done:
+            return f"the stream ended without its {DONE_MARK} mark"
+        unfinished = sorted(self.opened - self.finished)
+        if unfinished:
+            return f"choice(s) {unfinished} ended without a finish_reason"
+        return None
+
+
+class EventStream:
+    """The JSON chunks of a server-sent event stream, up to its `[DONE]` mark or an error event, which is kept in
+    `ending` and not yielded; `ending` says how the stream ended."""
+
+    def __init__(self, response):
+        self._response = response
+        self.ending = Ending()
+
+    def __iter__(self) -> Iterator[dict]:
+        try:
+            yield from self._chunks()
+        except STREAM_FAILURES as problem:
+            self.ending.broken = f"{type(problem).__name__}: {problem}"
+
+    def _chunks(self) -> Iterator[dict]:
+        return takewhile(lambda chunk: chunk is not None, map(self._chunk, self._payloads()))
+
+    def _chunk(self, payload: str) -> dict | None:
+        """The chunk an event carries; None for the `[DONE]` mark or an error event, which end the stream."""
+        if payload == DONE_MARK:
+            self.ending.done = True
+            return None
+        chunk = json.loads(payload)
+        if "error" in chunk:
+            self.ending.error = chunk
+            return None
+        self.ending.take(chunk)
+        return chunk
+
+    def _payloads(self) -> Iterator[str]:
+        lines = (line.decode("utf-8").strip() for line in self._response)
+        return (line[len(EVENT_PREFIX):].strip() for line in lines if line.startswith(EVENT_PREFIX))
+
+
+def unfinished_choices(answer: object) -> str | None:
+    """Why a non-streamed body is not a complete chat completion, or None when it is: every choice has a message and
+    a `finish_reason`."""
+    choices = answer.get("choices") if isinstance(answer, dict) else None
+    if not isinstance(choices, list) or not choices:
+        return "the answer holds no choices"
+    unfinished = [choice.get("index") for choice in choices
+                  if not choice.get("finish_reason") or "message" not in choice]
+    if unfinished:
+        return f"choice(s) {unfinished} without a message and a finish_reason"
+    return None
 
 
 def get_object(url: str, timeout: float) -> dict | None:

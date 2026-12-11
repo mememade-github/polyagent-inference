@@ -170,6 +170,9 @@ class SGLang(Engine):
     def read_response(self, raw: Mapping[str, object]) -> dict:
         return standard_answer(raw)
 
+    def renders_developer(self) -> bool:
+        return DECLARATIONS[self.release].RENDERS_DEVELOPER
+
     def identify(self, base_url: str) -> str:
         info = get_object(base_url.rstrip("/") + "/server_info", IDENTIFY_TIMEOUT_SECONDS) or {}
         if not info.get("version"):

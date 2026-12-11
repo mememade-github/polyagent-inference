@@ -134,13 +134,14 @@ TWO_ANSWERS = {"id": "c1", "object": "chat.completion", "created": 1, "usage": {
                            {"index": 1, "message": {"role": "assistant", "content": "a"}, "finish_reason": "stop"}]}
 
 
-def chunk(index: int, text: str) -> bytes:
+def chunk(index: int, text: str, finish: str | None = None) -> bytes:
     body = {"id": "c1", "object": "chat.completion.chunk", "created": 1,
-            "choices": [{"index": index, "delta": {"content": text}}]}
+            "choices": [{"index": index, "delta": {"content": text}, "finish_reason": finish}]}
     return f"data: {json.dumps(body)}\n\n".encode("utf-8")
 
 
-INTERLEAVED = chunk(0, "a") + chunk(1, "中") + chunk(0, "b") + chunk(1, "中") + b"data: [DONE]\n\n"
+INTERLEAVED = (chunk(0, "a") + chunk(1, "中") + chunk(0, "b", "stop") + chunk(1, "中", "stop")
+               + b"data: [DONE]\n\n")
 
 
 @pytest.fixture

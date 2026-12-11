@@ -14,7 +14,7 @@ from polyagent_inference.engines.vllm.adapter import VLLM
 from test_images import BUILD, ENGINE_ANSWER, IMAGE, IMAGES, TEXT, vllm_plan
 
 CHUNK = {"id": "c1", "object": "chat.completion.chunk", "created": 1,
-         "choices": [{"index": 0, "delta": {"content": "red"}}]}
+         "choices": [{"index": 0, "delta": {"content": "red"}, "finish_reason": "stop"}]}
 STREAM = f"data: {json.dumps(CHUNK)}\n\ndata: [DONE]\n\n".encode("utf-8")
 
 
@@ -104,8 +104,7 @@ def test_a_stream_closed_after_its_first_event_releases_its_place(gateway, held)
 
 def test_an_engine_failure_inside_a_stream_releases_its_place(gateway, engine):
     engine[1]["stream"] = lambda: CutStream()
-    with pytest.raises(OSError):
-        list(post(gateway, IMAGE, TEXT, stream=True).body)
+    list(post(gateway, IMAGE, TEXT, stream=True).body)
     assert post(gateway, IMAGE, TEXT).status == 200
 
 

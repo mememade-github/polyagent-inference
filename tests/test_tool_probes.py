@@ -77,18 +77,64 @@ def test_parallel_false_sends_the_switch(engine):
     assert [body["parallel_tool_calls"] for body in engine[1]] == [False, True]
 
 
-def test_combination_passes_when_the_engine_refuses(engine):
-    assert run(engine, "tools_with_response_format", (400, {"error": {"message": "no"}}))
+LLAMA_REFUSAL = "Cannot use response_format or json_schema with tools."
+SCHEMA_BOUND = json.dumps({"name": "dog", "count": 4})
+
+
+def run_refusing(engine, *answers) -> bool:
+    """The combination probe of a release that refuses the pair with `LLAMA_REFUSAL`."""
+    engine[0].extend(answers)
+    return guarded("tools_with_response_format", ToolProbes(None, LLAMA_REFUSAL).tools_with_response_format)(
+        TARGET).passed
+
+
+def test_combination_passes_on_the_releases_own_refusal(engine):
+    assert run_refusing(engine, (400, {"error": {"code": 400, "message": LLAMA_REFUSAL}}))
+
+
+def test_combination_fails_on_an_unrelated_refusal(engine):
+    assert not run_refusing(engine, (400, {"error": {"message": "max_tokens is too large"}}))
+
+
+def test_combination_fails_when_the_expected_refusal_is_only_echoed(engine):
+    body = {"error": {"message": "max_tokens is too large"}, "request_echo": LLAMA_REFUSAL}
+    assert not run_refusing(engine, (400, body))
+
+
+def test_combination_fails_when_a_refusing_release_answers(engine):
+    assert not run_refusing(engine, (200, answer(content=SCHEMA_BOUND, finish="stop")))
 
 
 def test_combination_passes_when_only_the_constraint_holds(engine):
-    content = json.dumps({"name": "dog", "count": 4})
-    assert run(engine, "tools_with_response_format", (200, answer(content=content, finish="stop")))
+    assert run(engine, "tools_with_response_format", (200, answer(content=SCHEMA_BOUND, finish="stop")))
+
+
+def test_combination_fails_on_unrelated_prose(engine):
+    assert not run(engine, "tools_with_response_format", (200, answer(content="Dogs have four legs.", finish="stop")))
+
+
+@pytest.mark.parametrize("invalid", [{"name": 42, "count": 4}, {"name": "Dog", "count": True},
+                                     {"name": "Dog", "count": "4"}, {"name": "Dog", "count": 4.5}])
+def test_combination_fails_when_the_schema_property_types_do_not_match(engine, invalid):
+    assert not run(engine, "tools_with_response_format", (200, answer(content=json.dumps(invalid), finish="stop")))
+
+
+@pytest.mark.parametrize("count", ["4.0000000000000001", "1e-400"])
+def test_combination_rejects_nonintegers_that_float_parsing_rounds(engine, count):
+    content = f'{{"name": "Dog", "count": {count}}}'
+    assert not run(engine, "tools_with_response_format", (200, answer(content=content, finish="stop")))
+
+
+def test_combination_fails_on_a_call_alone(engine):
+    assert not run(engine, "tools_with_response_format", (200, answer([SEOUL])))
 
 
 def test_combination_fails_when_both_hold(engine):
-    content = json.dumps({"name": "dog", "count": 4})
-    assert not run(engine, "tools_with_response_format", (200, answer([SEOUL], content=content)))
+    assert not run(engine, "tools_with_response_format", (200, answer([SEOUL], content=SCHEMA_BOUND)))
+
+
+def test_combination_fails_on_a_refusal_where_none_is_declared(engine):
+    assert not run(engine, "tools_with_response_format", (400, {"error": {"message": "no"}}))
 
 
 def test_engine_failure_is_a_failed_probe(engine):

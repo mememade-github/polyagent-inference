@@ -102,7 +102,7 @@ class TokenBias(Primitive):
 class Constraint(Primitive):
     scope = Scope.REQUEST
     kind: str                     # "json_schema" | "json_object" | "grammar"
-    value: object = None
+    value: object = None          # json_schema: the request's `json_schema` object; grammar: its text
     phase: Phase = Phase.ANSWER
     dialect: str | None = None    # grammar dialect, e.g. "gbnf"
 

@@ -191,6 +191,11 @@ class Engine(ABC):
     def identify(self, base_url: str) -> str:
         """The release the running engine reports."""
 
+    def renders_developer(self) -> bool:
+        """Whether this release renders a `developer` message for the models it serves. When it does not, the
+        gateway sends that message as `system` and reports it (ARCHITECTURE.md section 7)."""
+        return True
+
     def read_chunk(self, raw: Mapping[str, object]) -> dict:
         """One streamed chunk in the gateway's shape. By default the engine's chunk already has it."""
         return dict(raw)

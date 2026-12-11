@@ -6,7 +6,6 @@ throughput is the level's output tokens over its wall time. Check counts are rea
 """
 from __future__ import annotations
 
-import http.client
 import itertools
 import json
 import sys
@@ -15,10 +14,10 @@ import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable
 
 from ..api.chat import COMPLETIONS_PATH
-from ..http import open_stream, stream_chunks
+from ..http import STREAM_FAILURES, EventStream, open_stream
 from ..png import image_part, png_data_url
 from .figures import mean, median, percentile
 from .options import ImageSize
@@ -61,12 +60,14 @@ class Answer:
         return [later - earlier for earlier, later in zip(self.arrivals, self.arrivals[1:])]
 
 
-def read_answer(chunks: Iterable[dict], started: float, clock: Clock) -> Answer:
-    """Time each chunk as it arrives. An answer without a usage record has no token count and is an error."""
+def read_answer(stream: EventStream, started: float, clock: Clock) -> Answer:
+    """Time each chunk as it arrives. A stream that did not complete (`Ending`), or an answer without a usage record,
+    which has no token count, is an error."""
     answer = Answer()
-    for chunk in chunks:
+    for chunk in stream:
         answer.take(chunk, clock() - started)
-    if answer.output_tokens is None:
+    answer.error = stream.ending.problem()
+    if answer.error is None and answer.output_tokens is None:
         answer.error = "the stream carried no usage record"
     return answer
 
@@ -74,7 +75,7 @@ def read_answer(chunks: Iterable[dict], started: float, clock: Clock) -> Answer:
 def streamed_answer(url: str, body: dict) -> Answer:
     started = time.perf_counter()
     with open_stream(url, body) as response:
-        return read_answer(stream_chunks(response), started, time.perf_counter)
+        return read_answer(EventStream(response), started, time.perf_counter)
 
 
 class GeneratedImages:
@@ -121,7 +122,7 @@ class Load:
         except urllib.error.HTTPError as failure:
             body = failure.read().decode("utf-8", "replace")[:ERROR_CHARACTERS]
             return Answer(error=f"HTTP {failure.code}: {body}")
-        except (OSError, ValueError, http.client.HTTPException) as problem:      # a stream cut short included
+        except STREAM_FAILURES as problem:
             return Answer(error=f"{type(problem).__name__}: {problem}")
 
     def level(self, concurrency: int, requests: int) -> dict:

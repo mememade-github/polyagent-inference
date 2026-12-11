@@ -4,14 +4,14 @@ from __future__ import annotations
 import json
 import urllib.error
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Generator, Iterable, Iterator, Mapping
 
-from ..core.engine import Engine
+from ..core.engine import ChatRequest, Engine
 from ..core.plan import Plan, RequestRejected
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
-from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, decoded, open_stream, request_json, stream_chunks
+from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, open_stream, request_json
 from .bounds import ImageSlots, ImagesInFlight, check_bounds, image_count
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
@@ -26,6 +26,9 @@ ENGINE_REFUSAL_STATUS = 400
 IMAGES_IN_FLIGHT_STATUS = 429
 # The vLLM build encoded about one image at the pixel cap per second (ARCHITECTURE.md section 13, D35).
 RETRY_AFTER_SECONDS = "1"
+STREAM_ENDED_EARLY = "engine_stream_ended_early"
+DEVELOPER = "developer"
+SYSTEM = "system"
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,7 @@ class Prepared:
     engine_body: dict
     wants_json: bool
     images: int
+    caller_notes: tuple[dict, ...] = ()     # report entries about the request that no primitive carries
 
     def header(self) -> dict:
         marks = [f"{entry['technique']}={entry.get('realization', 'off')}" for entry in self.resolution.applied]
@@ -207,9 +211,20 @@ class ChatService:
         normalized = normalize(body)
         check_bounds(normalized.request.messages, normalized.caller, self.plan)
         resolution = self._resolver.resolve(normalized.caller, normalized.switched_off)
-        engine_body = self.engine.build_request(normalized.request, resolution.lowerings())
+        request, notes = self._roles_for_engine(normalized.request)
+        engine_body = self.engine.build_request(request, resolution.lowerings())
         wants_json = any(caller_field.name == "response_format" for caller_field in normalized.caller)
-        return Prepared(resolution, engine_body, wants_json, image_count(normalized.request.messages))
+        return Prepared(resolution, engine_body, wants_json, image_count(request.messages), notes)
+
+    def _roles_for_engine(self, request: ChatRequest) -> tuple[ChatRequest, tuple[dict, ...]]:
+        """`developer` messages as `system` ones for a release that does not render them, with a report entry."""
+        if self.engine.renders_developer() or all(message["role"] != DEVELOPER for message in request.messages):
+            return request, ()
+        messages = tuple({**message, "role": SYSTEM} if message["role"] == DEVELOPER else message
+                         for message in request.messages)
+        note = {"field": "messages", "role": DEVELOPER, "sent_as": SYSTEM,
+                "reason": f"{self.engine.name} {self.engine.release} does not render the developer role"}
+        return replace(request, messages=messages), (note,)
 
     def _report(self, prepared: Prepared, outputs: dict[int, Output]) -> dict:
         """The checks run on every choice; with several choices each result names its choice's `index`."""
@@ -222,7 +237,7 @@ class ChatService:
             "profile": self.name(),
             "engine": {"name": self.engine.name, "release": self.engine.release},
             "applied": resolution.applied,
-            "caller": resolution.caller,
+            "caller": [*resolution.caller, *prepared.caller_notes],
             "sampling": resolution.sampling,
             "checks": checks,
         }
@@ -236,28 +251,47 @@ class ChatService:
 
     def _events(self, response, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
         with held:
-            yield from self._relay(response, prepared)
-        yield f"{EVENT_PREFIX} {DONE_MARK}\n\n".encode("utf-8")
+            yield from self._relay(EventStream(response), prepared)
 
-    def _relay(self, response, prepared: Prepared) -> Iterator[bytes]:
-        """Each engine chunk in the standard shape, then a final chunk with the report. Deltas are gathered per
-        choice `index`, so the checks of several choices never mix their text."""
+    def _relay(self, stream: EventStream, prepared: Prepared) -> Iterator[bytes]:
+        """Each engine chunk in the standard shape, then how the stream ended. Deltas are gathered per choice
+        `index`, so the checks of several choices never mix their text."""
         outputs: dict[int, Output] = {}
         last: dict = {}
-        for chunk in stream_chunks(response):
+        for chunk in stream:
             last = self._standard_chunk(chunk)
             collect(outputs, last.get("choices", ()), "delta")
             yield _event(last)
+        yield from self._ending(stream.ending, prepared, outputs, last)
+
+    def _ending(self, ending: Ending, prepared: Prepared, outputs: dict[int, Output], last: dict) -> Iterator[bytes]:
+        """A complete stream gets a final chunk with the report, then `[DONE]`. An engine error event is passed on as
+        it came; any other early end gets one error event of the gateway's. Neither is followed by `[DONE]`."""
+        if ending.error is not None:
+            yield _event(ending.error)
+            return
         report = self._report(prepared, outputs)
+        problem = ending.problem()
+        if problem:
+            yield _event(stream_failure(problem, report["checks"]))
+            return
         final = {"id": last.get("id"), "object": "chat.completion.chunk", "created": last.get("created"),
                  "model": self.name(), "choices": [], "polyagent": report}
         yield _event(final)
+        yield f"{EVENT_PREFIX} {DONE_MARK}\n\n".encode("utf-8")
 
     def _standard_chunk(self, chunk: dict) -> dict:
         read = self.engine.read_chunk(chunk)
         standard = {key: read[key] for key in RESPONSE_KEYS if key in read}
         standard["model"] = self.name()
         return standard
+
+
+def stream_failure(problem: str, checks: list[dict]) -> dict:
+    """The error event of a stream that ended before it was complete, with what the checks counted until then."""
+    error = error_reply(ENGINE_FAILURE_STATUS, STREAM_ENDED_EARLY, [f"the engine stream ended early: {problem}"])
+    error.body["error"]["polyagent"]["checks"] = checks
+    return error.body
 
 
 def _event(chunk: dict) -> bytes:

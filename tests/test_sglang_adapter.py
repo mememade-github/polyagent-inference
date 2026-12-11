@@ -174,3 +174,7 @@ def test_token_mask_probe_reads_the_first_choice_ids(monkeypatch):
     monkeypatch.setattr(probes, "post_json", lambda target, path, body: answer)
     target = ProbeTarget("http://engine.invalid", "1.0.0", 4096, 4, "Qwen2.5-0.5B-Instruct", "")
     assert probes._generated_ids(target, {}) == [9707, 0, 2585]
+
+
+def test_a_developer_message_is_sent_as_system_on_this_release(engine):
+    assert engine.renders_developer() is False

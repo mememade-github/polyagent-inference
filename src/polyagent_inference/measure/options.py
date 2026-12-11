@@ -22,13 +22,22 @@ def json_object(text: str) -> dict:
     return value
 
 
+# Fields neither command reads the answers of: a stream of tool-call deltas carries no text to time or grade.
+TOOL_FIELDS = ("tools", "tool_choice")
+
+
 def request_fields(text: str) -> dict:
-    """A JSON object of request fields with at most one choice: both commands read one answer per request."""
+    """A JSON object of request fields with at most one choice and no tools: both commands read one text answer per
+    request."""
     fields = json_object(text)
     choices = fields.get("n", 1)
     if type(choices) is not int or choices != 1:
         raise argparse.ArgumentTypeError(f"n {json.dumps(choices)} is refused: measure and evaluate count and grade "
                                          "one choice per request, so n must be 1")
+    tools = [name for name in TOOL_FIELDS if name in fields]
+    if tools:
+        raise argparse.ArgumentTypeError(f"{tools[0]} is refused: measure and evaluate time and grade text answers, "
+                                         "and a tool call carries none")
     return fields
 
 
@@ -81,7 +90,7 @@ TARGET = (
     Option("--url", {"required": True, "help": "base URL of the gateway or the engine"}),
     Option("--model", {"help": "model name (default: the first that GET /v1/models lists)"}),
     Option("--extra", {"type": request_fields, "default": {},
-                       "help": "JSON object merged into each request; n, if given, must be 1"}),
+                       "help": "JSON object merged into each request; n, if given, must be 1; no tools"}),
     Option("--without", {"metavar": "TECHNIQUE", "help": "switch this technique off in each request"}),
     Option("--out", {"type": Path, "help": "also write the result to this file"}),
 )

@@ -3,6 +3,7 @@ import pytest
 
 from fake_engine import (FakeEngine, MODEL, catalogue, constraint_capability, grammar, mask, profile,
                          regex, technique)
+from polyagent_inference.core.engine import Unsupported
 from polyagent_inference.core.plan import Rejected
 from polyagent_inference.core.planner import Planner
 from polyagent_inference.core.primitives import Sampling, TokenBias
@@ -45,7 +46,12 @@ def test_dropped_fallback_names_the_setting(setting_conflict_plan):
 
 def test_first_candidate_keeps_its_setting_against_a_caller_field():
     plan = plan_of(FakeEngine([JSON_NEEDS_A, GRAMMAR_NEEDS_B]), FIRST_GUARD, entries=[{"use": "guard"}])
-    assert [accepted.via for accepted in plan.caller_fields["response_format"]] == ["grammar"]
+    assert isinstance(plan.caller_fields["response_format"], Unsupported)
+
+
+def test_a_mechanism_of_a_kind_the_request_schema_refuses_is_not_a_caller_field():
+    plan = plan_of(FakeEngine([JSON_NEEDS_A, GRAMMAR_NEEDS_B]), FALLBACK_GUARD, entries=[])
+    assert [accepted.via for accepted in plan.caller_fields["response_format"]] == ["json"]
 
 
 def test_caller_field_mechanism_dropped_by_a_first_candidate_is_reported():
