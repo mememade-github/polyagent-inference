@@ -1,6 +1,6 @@
 # Overview
 
-Polyagent Inference is a local LLM service: an OpenAI-compatible gateway in front of one inference engine (llama.cpp, vLLM or SGLang) that holds one model. The service fixes neither model nor engine; a profile names both, and techniques add speed and quality elements that each engine release can or cannot carry. This page holds the premises that shape decisions across the wiki.
+Polyagent Inference is a local LLM service: an OpenAI-compatible gateway in front of one inference engine (llama.cpp, vLLM, SGLang or [Basalt](engines/basalt.md)) that holds one model. The service fixes neither model nor engine; a profile names both, and techniques add speed and quality elements that each engine release can or cannot carry. This page holds the premises that shape decisions across the wiki.
 
 ## Premises
 

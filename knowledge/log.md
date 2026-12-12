@@ -108,3 +108,11 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-11] ingest | Image requests during and after a stream
 
 - Recorded the gateway run and source in [operations/measurement.md](operations/measurement.md) and the observed image and text responses in [operations/vision-profile.md](operations/vision-profile.md).
+
+## [2026-12-12] ingest | Basalt v0.7.3 as a Qwen4 engine candidate
+
+- Added the [integration assessment](engines/basalt.md) from tagged sources and the pinned pack's tokenizer sections. Linked the [model](models/qwen4-35b-a3b.md), [local checks](operations/measurement.md) and [index](index.md). Serving and performance on project hardware remain untested.
+
+## [2026-12-12] ingest | Basalt text serving on RTX 5090
+
+- Added [measured trials](engines/basalt.md) and [run records](operations/measurement.md). Updated the profile, checkpoint, launch, API, guard and drafting options and the [index](index.md).

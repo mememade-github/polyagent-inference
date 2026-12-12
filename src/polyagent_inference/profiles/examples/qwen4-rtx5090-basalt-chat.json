@@ -1,0 +1,17 @@
+{
+  "name": "qwen4-rtx5090-basalt-chat",
+  "model": "qwen4-35b-a3b",
+  "checkpoint": "basalt-nvfp4",
+  "engine": {
+    "name": "basalt",
+    "release": "0.7.3",
+    "image": "polyagent-inference-basalt:0.7.3"
+  },
+  "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64, "shm_gb": 16},
+  "serving": {"context_tokens": 32768, "parallel": 48},
+  "techniques": [
+    {"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
+    {"use": "sampling_preset", "params": {"task": "chat"}},
+    {"use": "reasoning_policy", "params": {"budget": 256}, "policy": "default"}
+  ]
+}

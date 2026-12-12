@@ -1,11 +1,11 @@
 # script_guard
 
-`script_guard` keeps letters of unwanted scripts out of the answer by masking every token that holds one. For Korean answers from Qwen4 the bundled profiles allow Hangul, Latin and Greek in the answer phase; with it on, the product's check counted no letter outside that list in 100 answers, against 1,243 letters in 70 of 100 with it off, at the same speed and with accuracy within noise. On the adopted vLLM build the plugin's tail rule also closes the byte-by-byte path through the gateway's chat path, for a prompt that ends on a complete character (the two limits are under Premises), at 0.6 to 1.6 % (means of the two runs) of throughput on the bundled profiles (round 13 against round 9).
+`script_guard` restricts letters with a token mask or a grammar. Only the mask needs the vocabulary. In grammar-only mode the Qwen4 planner still reads the vocabulary for reasoning markers (ARCHITECTURE.md section 6). For Korean answers from Qwen4 the vLLM profiles allow Hangul, Latin and Greek in the answer phase; with it on, the product's check counted no letter outside that list in 100 answers, against 1,243 letters in 70 of 100 with it off, at the same speed and with accuracy within noise. On the adopted vLLM build the plugin's tail rule also closes the byte-by-byte path through the gateway's chat path, for a prompt that ends on a complete character (the two limits are under Premises), at 0.6 to 1.6 % (means of the two runs) of throughput on the bundled profiles (round 13 against round 9).
 
 ## Premises
 
 - Rule and mask derivation: ARCHITECTURE.md section 4.3 (letters only, after NFKC; the tail rule for a token's own ending and for a pending shared tail, mask rule version 4; 95,944 of 248,077 Qwen4 ids masked for `allow` Hangul, Latin, Greek).
-- Qwen4 profiles: `allow` `["hangul", "latin", "greek"]`, phase `answer`, policy `optional`, realized as the vLLM plugin mask ([../engines/vllm.md](../engines/vllm.md)). Examples on Qwen2.5: `forbid` Han, Hiragana, Katakana on llama.cpp and SGLang.
+- vLLM Qwen4 profiles: `allow` `["hangul", "latin", "greek"]`, phase `answer`, policy `optional`, realized as the vLLM plugin mask ([../engines/vllm.md](../engines/vllm.md)). Examples on Qwen2.5: `forbid` Han, Hiragana, Katakana on llama.cpp and SGLang.
 - The pending-tail rule needs the vLLM plugin (ARCHITECTURE.md section 6). On SGLang v1.0.0 and llama.cpp b13043 a banned letter can still be spelled byte by byte through a lead byte it shares with a permitted letter; the `script_count` output check counts what gets through on every engine.
 - Limits of the tail rule on vLLM (ARCHITECTURE.md section 4.3): a request served with `skip_special_tokens: true` can join a banned letter's bytes across a special token, which the rule treats as ending the tail; the gateway's chat path keeps it `false` on the adopted build (D33). A prompt that ends inside a character whose tail only banned letters can complete is not followed; chat templates end in complete characters.
 
@@ -15,8 +15,9 @@
 |---|---|---|
 | `allow` Hangul, Latin, Greek, answer phase | adopted | results below |
 | `forbid` Han, Hiragana, Katakana for Korean answers | tried, not adopted | left 18 of 48 free-text answers with letters of other scripts or symbols and raised Latin words from 5.0 to 9.0 per answer (round 4, scripts outside the repository) |
+| `grammar_only: true` for either list | adopted | [Basalt v0.7.3 trials](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |
 | The first `allow` tail rule | tried, not adopted | left 125 Hangul syllables and 29 of the 94 compatibility jamo unspellable on the Qwen4 vocabulary; replaced by the rule of section 4.3 |
-| GBNF grammar realization (`forbid` only) | adopted | the fallback realization when the mask does not resolve; passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build; did not bind on SGLang v1.0.0 ([../engines/sglang.md](../engines/sglang.md)) |
+| Default GBNF fallback (`forbid` only) | adopted | the fallback realization when the mask does not resolve; passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build; did not bind on SGLang v1.0.0 ([../engines/sglang.md](../engines/sglang.md)) |
 | The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on both vocabularies with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
 | Banning, after a shared tail, only the tokens that complete a banned letter | not tried | set aside in design because it leaves the model free to enter tails only banned letters complete, which the decoder ends as U+FFFD; deciding it would need the round-11 leak run with it, counting banned letters and U+FFFD |
 | `logit_bias` on vLLM | not tried | at most 1024 entries, clamped to ±100, `SOFT` (D4) |

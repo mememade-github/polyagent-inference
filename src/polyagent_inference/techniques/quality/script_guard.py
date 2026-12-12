@@ -278,6 +278,7 @@ class ScriptGuard(Technique):
         forbid: tuple[str, ...] = ()
         allow: tuple[str, ...] = ()
         phase: str = "all"
+        grammar_only: bool = False
 
         def __post_init__(self) -> None:
             object.__setattr__(self, "forbid", _lower_case(self.forbid))     # names are read case-insensitively
@@ -286,6 +287,8 @@ class ScriptGuard(Technique):
                 raise ValueError("give exactly one of forbid and allow")
             _check_names("forbid", self.forbid, SCRIPTS)
             _check_names("allow", self.allow, ALLOWABLE)
+            if not isinstance(self.grammar_only, bool):
+                raise ValueError("grammar_only must be a boolean")
             Phase(self.phase)
 
         def mode(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -296,6 +299,8 @@ class ScriptGuard(Technique):
         return frozenset()                    # it needs only the vocabulary
 
     def prepare(self, model, checkpoint, params, store):
+        if params.grammar_only:
+            return {}
         letters = guarded_letters(params.forbid, params.allow)
 
         def build():
@@ -308,14 +313,18 @@ class ScriptGuard(Technique):
         return {"mask": mask}
 
     def realizations(self, model, params, prepared):
-        """A token mask; with `forbid` also a GBNF grammar. `allow` has no grammar."""
+        """The grammar takes the format slot. Keep it opt-in for allow lists."""
         phase = Phase(params.phase)
         count = OutputCheck("script_count", params.mode())
-        mask = Realization("token_mask", (TokenMask((prepared["mask"],), phase), count), Guarantee.HARD)
-        if params.allow:
-            return [mask]
-        grammar = Constraint("grammar", gbnf_outside(guarded_letters(params.forbid).banned), phase, "gbnf")
-        return [mask, Realization("grammar", (grammar, count), Guarantee.HARD)]
+        options = []
+        if not params.grammar_only:
+            mask = TokenMask((prepared["mask"],), phase)
+            options.append(Realization("token_mask", (mask, count), Guarantee.HARD))
+        if params.grammar_only or params.forbid:
+            letters = guarded_letters(params.forbid, params.allow)
+            grammar = Constraint("grammar", gbnf_outside(letters.banned), phase, "gbnf")
+            options.append(Realization("grammar", (grammar, count), Guarantee.HARD))
+        return options
 
 
 def _lower_case(names) -> tuple[str, ...]:

@@ -1,11 +1,10 @@
 # Polyagent Inference
 
-A local LLM service in three layers:
+Polyagent Inference serves local language models through three layers.
 
-1. a standard call API, compatible with the OpenAI API;
-2. an inference framework layer that runs an engine: llama.cpp, vLLM and
-   SGLang are implemented;
-3. the model, which the service does not fix in advance.
+1. An OpenAI-compatible API
+2. An inference framework that runs llama.cpp, vLLM, SGLang or Basalt
+3. A model selected by the profile
 
 The service ships with no built-in authentication. It is meant for trusted
 networks only, and an engine's port must be reachable only by the gateway.
@@ -20,12 +19,14 @@ multiple-choice accuracy against the gateway or an engine. Bundled profiles:
 `example-chat` (llama.cpp on CPU), `example-sglang-chat` (SGLang on one GPU)
 and four for Qwen4-35B-A3B with vLLM on one RTX 5090. One shares the card
 with other services. The dedicated profiles serve text, text with MTP
-speculative decoding, or text and images. The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
+speculative decoding, or text and images. The [Basalt v0.7.3 trial](REFERENCE.md#basalt-on-one-rtx-5090)
+uses a separate Qwen4 pack and a locally built image on a dedicated card.
+The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).
 
 Requirements to run the service: Python 3.10 or later (standard library only),
-Docker, and for vLLM and SGLang a GPU with the NVIDIA container runtime.
+Docker, and for vLLM, SGLang and Basalt a GPU with the NVIDIA container runtime.
 
 ## Requirements for the development container
 

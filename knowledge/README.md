@@ -5,7 +5,7 @@ This folder holds what the project knows about serving models with this service:
 ## Layers
 
 - **Raw sources** are not copied here. A page cites them:
-  - an engine release's official documentation or source, by release and URL or path; ARCHITECTURE.md section 13 holds the facts read so far, by ID (V, D, S, L), and a page cites the ID instead of restating the fact;
+  - an engine release's official documentation or source, by release and URL or path. Cite its fact ID (B, V, D, S, L) in ARCHITECTURE.md section 13 when available.
   - a run, by command, profile and its row in the table of runs in [operations/measurement.md](operations/measurement.md), which gives each run's tree or commit, whether it used the product's commands or scripts outside the repository, and where its result files are; a new run adds a row there;
   - an external article, by URL.
 - **The wiki** is the pages under `overview.md`, `api/`, `engines/`, `models/`, `techniques/` and `operations/`.

@@ -8,7 +8,8 @@ from ...core.technique import Domain, Realization, Technique, is_whole, register
 from ...models.spec import Trait
 
 # Method -> what the model must have. `ngram` drafts from a match in the prompt and output so far.
-METHOD_TRAITS = {"mtp": frozenset({Trait.MTP_HEAD}), "ngram": frozenset()}
+# An embedded DFlash 2 drafter belongs to a checkpoint variant. The engine checks the selected file at launch.
+METHOD_TRAITS = {"mtp": frozenset({Trait.MTP_HEAD}), "ngram": frozenset(), "dflash2": frozenset()}
 LOOKUP_METHOD = "ngram"           # the method that takes lookup_min and lookup_max
 # The most draft tokens per step; the vLLM plugin scans its token history for this many (plugins/vllm arguments.py).
 MAX_DRAFT_TOKENS = 8

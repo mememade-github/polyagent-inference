@@ -21,6 +21,15 @@
       "file": "",
       "sha256": null,
       "footprint_gb": 22.33
+    },
+    {
+      "id": "basalt-nvfp4",
+      "format": "basalt",
+      "repo": "jesdga/Qwen4-35B-A3B-Basalt",
+      "revision": "fde27ca96fb02865c677d689a453ae23e826ddfb",
+      "file": "Qwen4-35B-A3B-NVFP4.basalt",
+      "sha256": "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0",
+      "footprint_gb": null
     }
   ],
   "sampling": {

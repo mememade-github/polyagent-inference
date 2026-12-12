@@ -40,7 +40,7 @@ class Store:
         return self.models_dir / artifact.folder()
 
     def checkpoint_path(self, artifact: ModelArtifact) -> Path:
-        """The GGUF file inside the checkpoint's folder, or the folder itself for a safetensors checkpoint."""
+        """The named file inside the checkpoint's folder, or the folder itself for a safetensors checkpoint."""
         return self.checkpoint_folder(artifact) / artifact.file
 
     def derived_folder(self, artifact: ModelArtifact) -> Path:
@@ -48,7 +48,7 @@ class Store:
         return self.root / "derived" / artifact.folder()
 
     def fetch(self, artifact: ModelArtifact, report: Report = silent) -> Path:
-        """Fetch a GGUF, checking its digest when declared, or verify each file in a nonempty safetensors listing.
+        """Fetch a named file, checking its digest when declared, or verify each file in a safetensors listing.
         Keep matching files and leave local files outside the listing untouched."""
         if artifact.file:
             path = self.checkpoint_path(artifact)

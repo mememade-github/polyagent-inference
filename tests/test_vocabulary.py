@@ -48,7 +48,7 @@ def test_file_without_token_list_is_refused(tmp_path):
 
 
 def test_folder_without_tokenizer_files_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="neither a GGUF file nor a folder"):
+    with pytest.raises(ValueError, match="expected GGUF, Basalt or a folder"):
         read_vocabulary(tmp_path)
 
 

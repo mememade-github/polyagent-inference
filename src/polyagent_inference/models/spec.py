@@ -24,7 +24,7 @@ class ModelArtifact:
     """One loadable variant of the weights."""
 
     id: str
-    format: str                    # "gguf" | "safetensors"
+    format: str                    # "gguf" | "safetensors" | "basalt"
     repo: str                      # hub repository
     revision: str                  # commit of that repository
     file: str                      # a file in the repository; empty when the whole folder is the checkpoint

@@ -103,14 +103,17 @@ def read_gguf_vocabulary(path: Path) -> list[bytes]:
 
 
 def read_vocabulary(path: str | Path) -> list[bytes]:
-    """Token id -> bytes, read by what the checkpoint holds: a GGUF file, or a folder with tokenizer files."""
+    """Read a GGUF or Basalt file, or a folder with tokenizer files."""
+    from .basalt import read_basalt_vocabulary
     from .tokenizers import FOLDER_READERS
 
     checkpoint = Path(path)
     if checkpoint.suffix == ".gguf":
         return read_gguf_vocabulary(checkpoint)
+    if checkpoint.suffix == ".basalt":
+        return read_basalt_vocabulary(checkpoint)
     reader = next((read for name, read in FOLDER_READERS if (checkpoint / name).is_file()), None)
     if reader is None:
         known = ", ".join(name for name, _ in FOLDER_READERS)
-        raise ValueError(f"no vocabulary reader for {checkpoint.name}: neither a GGUF file nor a folder with {known}")
+        raise ValueError(f"no vocabulary reader for {checkpoint.name}: expected GGUF, Basalt or a folder with {known}")
     return reader(checkpoint)

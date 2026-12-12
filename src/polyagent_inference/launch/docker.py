@@ -158,7 +158,7 @@ class Placement:
 
     def reach_arguments(self, spec: LaunchSpec) -> list[str]:
         if self.network:
-            return ["--network", self.network]
+            return ["--network", self.network, "--hostname", spec.name]
         return ["-p", f"{LOOPBACK}:{spec.port}:{spec.port}"]
 
     def base_url(self, spec: LaunchSpec) -> str:
@@ -263,6 +263,7 @@ def _add_reach(document: dict, service: dict, spec: LaunchSpec, placement: Place
     """A named network, or else the port published on the host's loopback address."""
     if placement.network:
         service["networks"] = [placement.network]
+        service["hostname"] = spec.name
         document["networks"] = {placement.network: {"external": True}}
         return
     service["ports"] = [f"{LOOPBACK}:{spec.port}:{spec.port}"]

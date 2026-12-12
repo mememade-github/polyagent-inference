@@ -1,6 +1,6 @@
 # speculative_decoding
 
-`speculative_decoding` drafts tokens with the checkpoint's prediction head (`mtp`) or from n-gram matches in the text so far (`ngram`). On Qwen4 and one RTX 5090, MTP with one draft token is the fastest choice for one request at a time on a card the engine has to itself, at the cost of a smaller KV cache; n-gram drafting pays only when the answer copies long spans of the prompt.
+`speculative_decoding` drafts tokens with the checkpoint's prediction head (`mtp`) or from n-gram matches in the text so far (`ngram`). [Basalt v0.7.3](../engines/basalt.md) can also use the pack’s DFlash 2 block drafter (`dflash2`, B4). On vLLM with Qwen4 and one RTX 5090, MTP with one draft token is the fastest choice for one request at a time on a card the engine has to itself, at the cost of a smaller KV cache; n-gram drafting pays only when the answer copies long spans of the prompt.
 
 ## Premises
 

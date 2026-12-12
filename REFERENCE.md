@@ -73,7 +73,7 @@ models directory, `PROFILE` a profile file or the name of a bundled example,
 `NET` the engine's Docker network, `PUBLIC` a network that is not internal,
 `ENGINE` the engine container's name (`polyagent-inference-<profile name>`,
 at most 63 characters, or the profile is refused),
-`PORT` the engine's port (8080 llama.cpp, 8000 vLLM, 30000 SGLang), `DEFS` a folder of
+`PORT` the engine's port (8080 llama.cpp or Basalt, 8000 vLLM, 30000 SGLang), `DEFS` a folder of
 your own model data files.
 
 ```bash
@@ -144,7 +144,7 @@ helper is reachable only from containers on `NET`, at
 names a non-internal network; then it is published on the host at
 `http://127.0.0.1:8100`.
 
-**Choosing a bundled Qwen4 profile.** `parallel` is the engine's cap on
+**Choosing a bundled vLLM Qwen4 profile.** `parallel` is the engine's cap on
 running requests; the operating point is the level `measure` names as
 `best_concurrency`: among the levels of a sweep that met your latency bound
 (`--slo-ttft-p99`, `--slo-tpot-p99`; a level with a failed request meets
@@ -178,6 +178,57 @@ that request with `"polyagent": {"techniques": {"script_guard": false}}`.
 caller on such input (observed on vLLM `0.1.dev26393+gf247de72b` with
 1025 `logit_bias` entries); the adapters refuse it before sending, and unit
 tests cover that. Keep the engine port reachable by the gateway only.
+
+### Basalt on one RTX 5090
+
+`qwen4-rtx5090-basalt-chat` runs the Basalt v0.7.3 Linux x64 release on a
+dedicated Blackwell GPU. See the [driver requirements](https://github.com/jesdga95/basalt/blob/v0.7.3/docs/platforms.md)
+and the [trial results and limits](knowledge/engines/basalt.md). Build from the
+repository root. The Dockerfile checks the release archive's SHA-256 before
+extracting it and starts `basalt serve` so the adapter can pass the model path.
+The upstream image sets a fixed `--config` that conflicts with that path.
+
+```bash
+build_dir=$(mktemp -d)
+archive=basalt-v0.7.3-linux-x64.tar.gz
+curl --fail --location --output "$build_dir/$archive" "https://github.com/jesdga95/basalt/releases/download/v0.7.3/$archive"
+docker build --tag polyagent-inference-basalt:0.7.3 --file src/polyagent_inference/engines/basalt/Dockerfile "$build_dir" &&
+  rm "$build_dir/$archive" && rmdir "$build_dir"
+```
+
+Use the `pai` function and internal `NET` from [Service commands](#service-commands).
+The dedicated text trial has a separate model directory. Run `fetch` before
+`plan` even with a Docker volume. The planner reads the pack's embedded vocabulary.
+
+```bash
+profile=qwen4-rtx5090-basalt-chat
+engine_url=http://polyagent-inference-$profile:8080
+pai fetch "$profile"
+pai plan "$profile" --network NET
+pai up "$profile" --network NET --check-in-network --helper-image python:3.12-slim
+pai probe "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim
+pai serve "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim --port 8100
+```
+
+Check the capacity probe before serving. If the slot count fell during startup,
+lower `serving.parallel` in a separate profile and relaunch. Stop the gateway
+and use `pai down "$profile"` after the trial.
+
+The example leaves drafting and script filtering off. To reproduce a variant,
+save a copy of the [profile](src/polyagent_inference/profiles/examples/qwen4-rtx5090-basalt-chat.json)
+under a new name. Set its `name` accordingly, use the file path as `PROFILE`
+and the new name in `ENGINE`. Add one of these entries to `techniques`.
+
+| Trial | Entry |
+|---|---|
+| MTP | `{"use":"speculative_decoding","params":{"method":"mtp","tokens":1}}` |
+| DFlash 2 | `{"use":"speculative_decoding","params":{"method":"dflash2","tokens":7}}` |
+| Answer grammar | `{"use":"script_guard","policy":"optional","params":{"allow":["hangul","latin","greek"],"phase":"answer","grammar_only":true}}` |
+
+With the answer grammar, include `"polyagent":{"techniques":{"script_guard":false}}`
+in requests using tools or JSON constraints. Otherwise the gateway refuses the
+combination. Keep the engine isolated. The gateway supplies its own grammar,
+and the launch enables the server's raw GBNF field.
 
 ## Verification
 

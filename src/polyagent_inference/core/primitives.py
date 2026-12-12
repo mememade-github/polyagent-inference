@@ -64,7 +64,7 @@ class Primitive:
 @dataclass(frozen=True)
 class Weights(Primitive):
     scope = Scope.PROCESS
-    format: str            # "gguf" | "safetensors"
+    format: str            # checkpoint format as declared by ModelArtifact
     folder: str            # the checkpoint's folder in the models directory: the repository name
     file: str = ""         # a file inside that folder; empty when the folder is the checkpoint
 
@@ -184,8 +184,8 @@ class KVCachePrecision(Primitive):
 @dataclass(frozen=True)
 class Speculation(Primitive):
     scope = Scope.PROCESS
-    method: str            # "mtp": the checkpoint's own prediction head; "ngram": a match in the text so far
-    tokens: int            # draft tokens per step
+    method: str            # mtp, ngram or dflash2
+    tokens: int            # maximum draft tokens per step
     lookup_min: int | None = None    # ngram: shortest and longest match; None keeps the engine's default
     lookup_max: int | None = None
 
