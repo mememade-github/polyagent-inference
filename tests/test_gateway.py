@@ -369,12 +369,7 @@ def test_unknown_page_is_404(server):
 
 
 def status_for_length(port: int, length: str) -> int:
-    connection = http_client.HTTPConnection("127.0.0.1", port, timeout=10)
-    connection.putrequest("POST", COMPLETIONS_PATH)
-    connection.putheader("Content-Length", length)
-    connection.endheaders()
-    status = connection.getresponse().status
-    connection.close()
+    status, _, _ = http(port, "POST", COMPLETIONS_PATH, headers={"Content-Length": length})
     return status
 
 
