@@ -130,10 +130,21 @@ def test_vllm_qwen4_plan_launches_the_tool_parser(tmp_path):
         True, "qwen4")
 
 
-def test_sglang_example_launches_the_qwen_tool_parser(tmp_path, capsys):
+def example_plan(capsys, profile, *options):
+    status = cli.main([*options, "plan", profile])
+    output = capsys.readouterr()
+    assert status == cli.SUCCESS, output.err
+    return json.loads(output.out)
+
+
+@pytest.fixture
+def sglang_plan(tmp_path, capsys):
     write_tokenizer_json(tmp_path / "models" / "Qwen2.5-0.5B-Instruct", ["a", "中"], [], decoder={})
-    assert cli.main(["--home", str(tmp_path), "plan", "example-sglang-chat"]) == cli.SUCCESS
-    arguments = json.loads(capsys.readouterr().out)["launch"]["arguments"]
+    return example_plan(capsys, "example-sglang-chat", "--home", str(tmp_path))
+
+
+def test_sglang_example_launches_the_qwen_tool_parser(sglang_plan):
+    arguments = sglang_plan["launch"]["arguments"]
     assert arguments[arguments.index("--tool-call-parser") + 1] == "qwen"
 
 
@@ -141,9 +152,8 @@ def test_llamacpp_example_accepts_tools_through_the_chat_template(tmp_path, caps
     store = Store(tmp_path / "home", tmp_path / "models")
     checkpoint = cli.load_model("qwen2.5-0.5b-instruct").artifact("q4_k_m")
     write_gguf(store.checkpoint_path(checkpoint), ["a", HAN_MIDDLE])
-    assert cli.main(["--home", str(tmp_path / "home"), "--models-dir", str(tmp_path / "models"),
-                     "plan", "example-chat"]) == cli.SUCCESS
-    assert json.loads(capsys.readouterr().out)["caller_fields"]["tools"] == [{
+    plan = example_plan(capsys, "example-chat", "--home", str(store.root), "--models-dir", str(store.models_dir))
+    assert plan["caller_fields"]["tools"] == [{
         "via": "chat template", "evidence": "probe",
         "limits": {"tool_choice": ["auto", "none"], "parallel_tool_calls": [True]}}]
 
@@ -385,8 +395,6 @@ def test_tool_choice_none_is_reported_as_not_sent():
 
 # The plan shows the declared incompatible combinations with their evidence.
 
-def test_plan_lists_the_incompatible_combination(tmp_path, capsys):
-    write_tokenizer_json(tmp_path / "models" / "Qwen2.5-0.5B-Instruct", ["a", "中"], [], decoder={})
-    assert cli.main(["--home", str(tmp_path), "plan", "example-sglang-chat"]) == cli.SUCCESS
-    combination = json.loads(capsys.readouterr().out)["incompatible"][0]
+def test_plan_lists_the_incompatible_combination(sglang_plan):
+    combination = sglang_plan["incompatible"][0]
     assert (combination["primitives"], combination["evidence"]) == ("Constraint with ToolCalls", "probe")
