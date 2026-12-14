@@ -5,7 +5,7 @@
   "engine": {
     "name": "basalt",
     "release": "0.7.3",
-    "image": "polyagent-inference-basalt:0.7.3"
+    "image": "polyagent-inference-basalt:0.7.3-r1"
   },
   "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64, "gpu_total_gb": 31.8, "gpu_memory_gb": 28.8},
   "serving": {"context_tokens": 32768, "parallel": 40},

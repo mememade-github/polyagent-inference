@@ -1,5 +1,5 @@
 # Build with the Basalt v0.7.3 Linux x64 release archive as described in REFERENCE.md.
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217
 WORKDIR /opt/basalt
 COPY basalt-v0.7.3-linux-x64.tar.gz /tmp/basalt.tar.gz
 RUN echo "800395a6520157e02096d9397548e8da0f492077e13b4c8fbc409659132852a3  /tmp/basalt.tar.gz" | sha256sum -c - \
