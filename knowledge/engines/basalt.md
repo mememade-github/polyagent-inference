@@ -1,6 +1,6 @@
 # Basalt v0.7.3 on Qwen4-35B-A3B
 
-Use [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) for single-choice text on a dedicated RTX 5090. It pairs DFlash 2 with an optional Korean answer grammar. Choose [vLLM](vllm.md) for multiple choices or a script guard that can stay active alongside tools or JSON.
+For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) with DFlash 2 gave higher throughput at 1 and 16 clients. Choose [vLLM](vllm.md) for higher peak throughput, multiple choices or a script guard that can stay active alongside tools or JSON.
 
 ## Premises
 
@@ -14,14 +14,17 @@ Use [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) for
 | Option | Status | Basis |
 |---|---|---|
 | Single-choice text adapter, separate pack and image | adopted | The [adapter](../../src/polyagent_inference/engines/basalt/adapter.py) supplies `--allowed-host` with the profile's container name. Docker and Compose keep their default host names (B6). |
-| Replace the dedicated vLLM profile | tried, not adopted | The trial missed the first-token bound at 48. The API also lacks multiple choices and token bias. |
+| Replace the dedicated vLLM profile | tried, not adopted | At its [operating point](#choosing-between-dedicated-text-profiles) the dedicated vLLM profile served more clients at higher throughput and lower first-token p99. |
 | 28 slots, 28.8 GiB budget on a 31.8 GiB card | adopted | Highest tested cap that met the short-request bounds twice after a long batch. The reserve of 3,072 MiB guides cache placement (B9). |
 | 32, 36, 40 or 44 slots | tried, not adopted | 40 was faster for short prompts alone. The 32, 36 and 40 caps missed the first-token goal after long traffic. The 44-slot sweep missed it even on short prompts alone. |
+| Other explicit VRAM reserves | not tried | Compare short sweeps and concurrent long batches at the same cap, including free memory, expert residency and preemption. |
+| Accept all Host values | not tried | The [Host check](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L210) can be relaxed with a wildcard. The container name worked while an unlisted name was refused. Revisit only if a required client cannot use an explicit name. |
 | N-gram table in RAM | adopted | Keeps row reads independent of storage latency. Costs 10.7 GiB in this pack. Direct reads on NVMe gave similar short-run throughput. |
 | Enabling raw GBNF for every profile | tried, not adopted | Only a selected grammar needs it. The profile without `script_guard` refused raw grammar while retaining JSON and tools. |
 | Suffix lookup with DFlash 2 | tried, not adopted | The default set `lookup=3`. Use `--suffix-draft 0` for the seven-draft bound (B4). |
 | Soft bias or a hard token mask | tried, not adopted | A direct `logit_bias` request got HTTP 400 even at one slot (B5). No mask mechanism was established. |
 | Optional answer grammar for [script_guard](../techniques/script-guard.md) | adopted | Blocks the tested split letters and preserves a split jamo. A grammar uses the format slot and excludes tools. |
+| Guard policy `default` | tried, not adopted | In a [local request check](../operations/measurement.md#runs-cited-by-the-wiki) JSON displaced the grammar automatically but tools still failed. Keep `optional` so the caller explicitly disables the guard for either. |
 | MTP, one draft token | tried, not adopted | The adapter accepts it. At 16 and above it trailed DFlash 2. |
 | DFlash 2, seven draft tokens | adopted | Faster than drafting off on the guarded workload at 16, 28 and 40. |
 | INT8 KV instead of NVFP4 | tried, not adopted | Nearly identical throughput at 32 and still over the latency bound at 48. |
@@ -29,11 +32,17 @@ Use [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) for
 
 ## Results
 
+### Choosing between dedicated text profiles
+
+With the guard enabled and 192 requests per level, compare the two Basalt sweeps below with [vLLM round 9](../operations/memory-and-concurrency.md#results). At 28 clients Basalt delivered 2,202 / 2,215 tokens/s with first-token p99 of 615 / 652 ms. At 48 clients vLLM delivered 2,748 / 2,762 tokens/s with 248 / 228 ms. At equal concurrency, Basalt delivered 398 / 400 tokens/s at 1 and 1,817 / 1,817 at 16, against 203 / 203 and 1,554 / 1,556 on vLLM.
+
+These are separate runs on different checkpoints. Round 9 predates the vLLM guard's [tail rule](../techniques/script-guard.md). With that rule, round 13 reached 2,722 / 2,734 tokens/s at 48. Only Basalt's selection also used the short-request results after a long batch.
+
 ### Operating point, 2026-12-14
 
 The [product commands](../../REFERENCE.md#basalt-on-one-rtx-5090) exercise the gateway on an internal network. Each level uses 192 streaming requests with the bundled Korean prompts and `--max-tokens 512`. A separate warm-up wave at the highest concurrency precedes each sweep. Compare steady-state p99 against 1,000 ms to first token and 50 ms per output token.
 
-On `1f673cf` (`release28`), the product verified the newly downloaded pack and started the local `0.7.3-r1` image in 22.6 s for `up`. All ten probes passed. On the same launch, two `measure --concurrency 1,16,24,28` sweeps each selected 28. Across 1,536 measured answers there were no request errors or letters outside the guard's list. Of those answers, 1,078 ended with `finish_reason: length` under the 512-token cap. Use these figures for load planning. They do not measure whether an answer was complete. The separate warm-up waves of 28 had first-token p99 of 1,041 and 595 ms. Warm up before admitting clients.
+On `1f673cf` (`release28`), the product verified the newly downloaded pack and started the local `0.7.3-r1` image in 22.6 s for `up`. Both this start and the 40-slot `operating` start followed a full pack hash check by `fetch`. Cold page-cache start times remain unknown. All ten probes passed. On the same launch, two `measure --concurrency 1,16,24,28` sweeps each selected 28. Across 1,536 measured answers there were no request errors or letters outside the guard's list. Of those answers, 1,078 ended with `finish_reason: length` under the 512-token cap. Use these figures for load planning. They do not measure whether an answer was complete. The separate warm-up waves of 28 had first-token p99 of 1,041 and 595 ms. Warm up before admitting clients.
 
 | Clients | Output tokens/s, runs 1 / 2 | First-token p99 (ms) | Per-output-token p99 (ms) |
 |---|---|---|---|
@@ -51,7 +60,7 @@ The 28-slot cap costs about 8.5% of the mean throughput seen at 40 with short pr
 
 ### Short requests after a long batch
 
-At each slot cap, start the engine, run the probes, submit a batch of as many long prompts as there are slots, then run `measure` twice with `--concurrency` set to the cap. Each sweep starts with its own warm-up. The external client used the same prompt construction and sampling settings as [the 40-slot capacity test](#long-generations-with-all-40-slots-active). Every long request completed with HTTP 200. One 40-slot response stopped after 113 tokens. The 40-slot launch reached 39 concurrent requests in one-second samples. All smaller launches filled every slot.
+At each slot cap, start the engine, run the probes, submit a batch of as many long prompts as there are slots, then run `measure` twice with `--concurrency` set to the cap. Each sweep starts with its own warm-up. The external client used the same prompt construction and sampling settings as [the 40-slot capacity test](#long-generations-with-all-40-slots-active). Every long request completed with HTTP 200. One response stopped after 113 tokens at 40 slots and one after 3,533 at 36. The 40-slot launch reached 39 concurrent requests in one-second samples. All smaller launches filled every slot.
 
 | Slots | Duration per long request (s) | Warm-up first-token p99 (ms) | Measured first-token p99 (ms) | Measured output tokens/s |
 |---|---|---|---|---|
@@ -108,7 +117,7 @@ These sweeps used the earlier image tag with the same engine release. Each row r
 - The CPU inspection of the pinned pack matched the 64 KiB header and three tokenizer section hashes (B1). The Basalt engine reads its own tokenizer. The planner needs neither masks nor marker IDs here.
 - On 2026-12-12 a separate range downloader staged the pack and the product checked the cached file against the [model record](../../src/polyagent_inference/models/data/qwen4-35b-a3b.json).
 - On 2026-12-14 the product command `pai fetch qwen4-rtx5090-basalt-chat` ran with an empty models directory and no `HF_TOKEN`. The full transfer and verification took 52 min 31 s. The file was 34,384,266,513 bytes and matched the pinned SHA-256.
-- The local `0.7.3-r1` build used a digest-pinned Python base. The Dockerfile checks the release archive by SHA-256 and pins CUDA packages by version. The image ID on the measured host was `sha256:8ef94b042fe2202a915801a7520f5327f86b637144776418019985027cf95748`. The local tag can be reassigned. The package wheels are not hash-locked. The release check alone cannot identify the build.
+- The local `0.7.3-r1` build used a digest-pinned Python base. The measured build ran `docker build` in a directory containing the Dockerfile and the archive. The [public example](../../REFERENCE.md#basalt-on-one-rtx-5090) uses `--file` to select the Dockerfile from the checkout. The Dockerfile checks the release archive by SHA-256 and pins CUDA packages by version. The image ID on the measured host was `sha256:8ef94b042fe2202a915801a7520f5327f86b637144776418019985027cf95748`. The local tag can be reassigned. The package wheels are not hash-locked. The release check alone cannot identify the build.
 
 ### API checks
 
@@ -131,7 +140,7 @@ On the 48-slot configurations, one-second whole-GPU samples reached 25,560 MiB f
 
 | Run | 1 | 16 | 32 | 48 | Best qualifying concurrency | p99 first token / per output token at 48 (ms) |
 |---|---:|---:|---:|---:|---:|---:|
-| vLLM `control` | 208 | 1487 | 2055 | 3081 | 48 | 248 / 14.6 |
+| vLLM `control` | 208 | 1487 | 2055 | 3081 | 48 | 248 / 14.5 |
 | Basalt `clean` | 345 | 1392 | 1680 | 1950 | 32 | 1395 / 20.9 |
 | `mtp` | 405 | 1281 | 1484 | 1606 | 32 | 1180 / 33.2 |
 | `dflash2` | 402 | 1820 | 2175 | 2511 | 32 | 1074 / 15.6 |

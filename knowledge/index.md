@@ -15,7 +15,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 - [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the engine-wide launch options tried or not, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
 - [engines/sglang.md](engines/sglang.md): v1.0.0 with Qwen2.5-0.5B on one GPU; mask through `logit_bias` (byte path open), no grammar dialect, the mask's cost.
 - [engines/llamacpp.md](engines/llamacpp.md): b13043 on CPU; what is declared (tool calls with `auto` only) and what is only documented.
-- [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including latency after long batches, paired accuracy, drafting and the grammar guard.
+- [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including [operating points](engines/basalt.md#choosing-between-dedicated-text-profiles), latency after long batches, paired accuracy, drafting and the grammar guard.
 
 ## Models
 
