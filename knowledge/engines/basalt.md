@@ -33,7 +33,7 @@ Use [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) for
 
 The [product commands](../../REFERENCE.md#basalt-on-one-rtx-5090) exercise the gateway on an internal network. Each level uses 192 streaming requests with the bundled Korean prompts and `--max-tokens 512`. A separate warm-up wave at the highest concurrency precedes each sweep. Compare steady-state p99 against 1,000 ms to first token and 50 ms per output token.
 
-On `1f673cf` (`release28`), the product verified the newly downloaded pack and started the local `0.7.3-r1` image in 22.6 s for `up`. All ten probes passed. On the same launch, two `measure --concurrency 1,16,24,28` sweeps each selected 28. Across 1,536 measured answers there were no request errors or letters outside the guard's list. The separate warm-up waves of 28 had first-token p99 of 1,041 and 595 ms. Warm up before admitting clients.
+On `1f673cf` (`release28`), the product verified the newly downloaded pack and started the local `0.7.3-r1` image in 22.6 s for `up`. All ten probes passed. On the same launch, two `measure --concurrency 1,16,24,28` sweeps each selected 28. Across 1,536 measured answers there were no request errors or letters outside the guard's list. Of those answers, 1,078 ended with `finish_reason: length` under the 512-token cap. Use these figures for load planning. They do not measure whether an answer was complete. The separate warm-up waves of 28 had first-token p99 of 1,041 and 595 ms. Warm up before admitting clients.
 
 | Clients | Output tokens/s, runs 1 / 2 | First-token p99 (ms) | Per-output-token p99 (ms) |
 |---|---|---|---|

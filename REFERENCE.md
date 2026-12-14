@@ -184,6 +184,8 @@ tests cover that. Keep the engine port reachable by the gateway only.
 `qwen4-rtx5090-basalt-chat` serves text on a dedicated RTX 5090. It uses
 the Basalt v0.7.3 Linux x64 release, a 34.4 GB Qwen4 pack, DFlash 2 and an
 answer grammar. Allow the container 8 CPUs and 64 GiB of host memory.
+Both Docker and the rendered Compose file request all visible GPUs.
+Use a host where Docker sees only the dedicated card.
 Check the [driver requirements](https://github.com/jesdga95/basalt/blob/v0.7.3/docs/platforms.md)
 and [measured limits](knowledge/engines/basalt.md).
 
@@ -203,6 +205,10 @@ curl --fail --location --output "$build_dir/$archive" "https://github.com/jesdga
 ```
 
 Use the `pai` function and internal `NET` from [Service commands](#service-commands).
+Create the network first with `docker network create --internal NET` if
+it does not exist. For an existing network, check that
+`docker network inspect NET` shows `Internal` set to `true` and only trusted
+containers attached. The engine accepts unauthenticated requests.
 Run `fetch` before mounting the host directory. `plan` needs no copy of the
 pack. It checks the weight footprint, while `up` checks the running release.
 Confirm the capacity probe reports 28 slots of 32,768 tokens each before
@@ -224,6 +230,7 @@ both warm-up and steady-state results. The [latency objective](knowledge/operati
 applies to the bundled short prompts after warm-up. Long inputs can queue
 for tens of seconds and slow the next short requests. Warm up again
 after a batch of long generations. Limit clients to 28 concurrent requests.
+The engine queues excess requests.
 Stop the gateway before `pai down qwen4-rtx5090-basalt-chat`.
 
 ```bash
