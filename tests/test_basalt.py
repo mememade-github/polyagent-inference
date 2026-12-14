@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from polyagent_inference import cli
-from polyagent_inference.api.chat import ChatService, Output
+from polyagent_inference.api.chat import ChatService
 from polyagent_inference.core.engine import ChatRequest, Lowering, Unsupported
 from polyagent_inference.core.plan import Rejected
 from polyagent_inference.core.primitives import Capacity, KVCachePrecision, Speculation, Weights
@@ -268,23 +268,43 @@ def test_basalt_error_followed_by_done_is_relayed_as_error_only(gateway, monkeyp
     monkeypatch.setattr("polyagent_inference.api.chat.open_stream", lambda *args: wire)
     assert b"".join(gateway.stream({**REQUEST, "stream": True}).body) == error
 
-TOOL_DELTA = {"tool_calls": [{"function": {"name": "get_weather", "arguments": "{}"}}]}
+
+TOOL_DELTA = {"tool_calls": [{"function": {"name": "get_weather", "arguments": '{"city":"Seoul"}'}}]}
+COMBINED = {**REQUEST, **OFF, "tools": TOOLS, "response_format": SCHEMA_FORMAT}
 
 
-@pytest.mark.parametrize("parts, expected", [
-    ([TOOL_DELTA], []),
-    ([{"content": "\n"}, TOOL_DELTA, {"content": ""}], []),
-    ([{"content": '{"name":"cat",'}, {"content": '"count":4}'}], [True]),
-    ([{"content": ""}], [False]),
-    ([{"content": '{"name":'}], [False]),
+def json_results(body):
+    return [check["passed"] for check in body["polyagent"]["checks"] if check["check"] == "json_parse"]
+
+
+@pytest.mark.parametrize("message, expected", [
+    (TOOL_DELTA, []), ({"content": '{"name":"cat","count":4}'}, [True]), ({"content": ""}, [False])])
+def test_json_check_only_for_the_answer_branch(gateway, message, expected, monkeypatch):
+    choice = {"message": message, "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}
+    monkeypatch.setattr(gateway, "_send", lambda prepared: (200, {"choices": [choice]}))
+    assert json_results(gateway.complete(COMBINED).body) == expected
+
+
+def event(delta, finish=None):
+    choice = {"index": 0, "delta": delta, "finish_reason": finish}
+    return b"data: " + json.dumps({"choices": [choice]}).encode() + b"\n\n"
+
+
+@pytest.mark.parametrize("parts, finish, expected", [
+    ([{"content": "\n"}, TOOL_DELTA, {"content": ""}], "tool_calls", []),
+    ([{"content": '{"name":"cat",'}, {"content": '"count":4}'}], "stop", [True]),
+    ([{"content": '{"name":'}], "length", [False]),
 ])
-def test_json_check_only_for_the_answer_branch(gateway, parts, expected):
-    prepared = gateway._prepare({**REQUEST, **OFF, "tools": TOOLS, "response_format": SCHEMA_FORMAT})
-    output = Output()
-    for part in parts:
-        output.add(part)
-    checks = gateway._checks(prepared, output)
-    assert [check["passed"] for check in checks if check["check"] == "json_parse"] == expected
+def test_stream_reports_json_for_fragmented_answers_only(gateway, parts, finish, expected, monkeypatch):
+    wire = io.BytesIO(b"".join(map(event, parts)) + event({}, finish) + b"data: [DONE]\n\n")
+    monkeypatch.setattr("polyagent_inference.api.chat.open_stream", lambda *args: wire)
+    chunks = list(gateway.stream({**COMBINED, "stream": True}).body)
+    assert json_results(json.loads(chunks[-2].removeprefix(b"data: "))) == expected
+
+
+def test_without_a_gpu_budget_the_engine_chooses_its_reserve(setup):
+    profile = replace(PROFILE, hardware={"gpus": 1})
+    assert "--vram-reserve-mib" not in flags(replace(setup, profile=profile).plan())
 
 
 def test_duplicate_request_fields_cannot_silently_replace_the_model(setup):
