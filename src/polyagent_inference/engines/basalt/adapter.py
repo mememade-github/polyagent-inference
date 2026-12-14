@@ -9,9 +9,9 @@ from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, Launc
 from ...core.primitives import (Capacity, Constraint, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
                                 Sampling, Speculation, ToolCalls, Weights)
 from ...http import get_object
-from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, constraint_problem,
-                      fields_problem, formats_problem, logprobs_lowering, request_lowering, standard_answer,
-                      tool_calls_lowering, tool_calls_problem)
+from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, check_limits,
+                      constraint_problem, fields_problem, formats_problem, kv_cache_problem, logprobs_lowering,
+                      request_lowering, speculation_problem, standard_answer, tool_calls_lowering, tool_calls_problem)
 from . import v0_7_3
 
 DECLARATIONS = {v0_7_3.RELEASE: v0_7_3}
@@ -40,20 +40,6 @@ def _capacity_problem(limits, primitive: Capacity) -> str | None:
     return None
 
 
-def _kv_problem(limits, primitive: KVCachePrecision) -> str | None:
-    if primitive.dtype not in limits["dtypes"]:
-        return f"cache data type {primitive.dtype} is not declared"
-    return None
-
-
-def _speculation_problem(limits, primitive: Speculation) -> str | None:
-    if primitive.method not in limits["methods"]:
-        return f"speculative method {primitive.method} is not declared"
-    if not 1 <= primitive.tokens <= limits["max_tokens"]:
-        return f"expected 1 to {limits['max_tokens']} draft tokens"
-    return None
-
-
 def _reasoning_problem(limits, primitive: Reasoning) -> str | None:
     effort = dict(primitive.values).get("effort")
     if effort not in limits["efforts"]:
@@ -62,8 +48,8 @@ def _reasoning_problem(limits, primitive: Reasoning) -> str | None:
 
 
 LIMIT_CHECKS: Mapping[type, Callable] = {
-    Weights: _weights_problem, Capacity: _capacity_problem, KVCachePrecision: _kv_problem,
-    Speculation: _speculation_problem, Sampling: fields_problem, Reasoning: _reasoning_problem,
+    Weights: _weights_problem, Capacity: _capacity_problem, KVCachePrecision: kv_cache_problem,
+    Speculation: speculation_problem, Sampling: fields_problem, Reasoning: _reasoning_problem,
     Constraint: constraint_problem, ToolCalls: tool_calls_problem,
 }
 
@@ -142,8 +128,7 @@ class Basalt(Engine):
         return DECLARATIONS[self.release].INCOMPATIBLE
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
-        check = LIMIT_CHECKS.get(type(wanted.primitive))
-        return check(capability.limits, wanted.primitive) if check else None
+        return check_limits(LIMIT_CHECKS, capability, wanted.primitive)
 
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive)

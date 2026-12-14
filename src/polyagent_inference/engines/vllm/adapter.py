@@ -14,9 +14,10 @@ from ...core.primitives import (Capacity, Choices, Constraint, ImageInput, KVCac
                                 ReasoningBudget, Sampling, Speculation, TokenBias, TokenMask, ToolCalls, Weights)
 from ...http import get_object
 from ...models.spec import IMAGE
-from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, choices_lowering,
-                      constraint_problem, fields_problem, formats_problem, logprobs_lowering, request_lowering,
-                      standard_answer, tool_calls_lowering, tool_calls_problem)
+from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, check_limits,
+                      choices_lowering, constraint_problem, fields_problem, formats_problem, kv_cache_problem,
+                      logprobs_lowering, request_lowering, speculation_problem, standard_answer, tool_calls_lowering,
+                      tool_calls_problem)
 from .families import Family
 from .plugin import MASK_DIRECTORY_VARIABLE, PHASE_KEYS, plugin_mounts
 from .releases import declared_releases
@@ -50,33 +51,21 @@ def _weights_problem(limits, primitive: Weights, target: Target) -> str | None:
     return formats_problem(limits, primitive)
 
 
-def _kv_cache_problem(limits, primitive: KVCachePrecision, target: Target) -> str | None:
-    if primitive.dtype in limits["dtypes"]:
-        return None
-    return f"cache data type {primitive.dtype} is not declared"
-
-
-def _speculation_problem(limits, primitive: Speculation, target: Target) -> str | None:
-    if primitive.method in limits["methods"]:
-        return None
-    return f"speculative method {primitive.method} is not declared"
-
-
-def _bias_problem(limits, primitive: TokenBias, target: Target) -> str | None:
+def _bias_problem(limits, primitive: TokenBias) -> str | None:
     entries = len(primitive.bias)
     if entries <= limits["max_entries"]:
         return None
     return f"limit exceeded: {entries} entries, at most {limits['max_entries']}"
 
 
-def _mask_problem(limits, primitive: TokenMask, target: Target) -> str | None:
+def _mask_problem(limits, primitive: TokenMask) -> str | None:
     folders = {str(Path(ref.path).parent) for ref in primitive.masks}
     if len(folders) <= 1:
         return None
     return "mask files come from more than one folder"
 
 
-def _reasoning_problem(limits, primitive: Reasoning, target: Target) -> str | None:
+def _reasoning_problem(limits, primitive: Reasoning) -> str | None:
     effort = dict(primitive.values).get("effort")
     if effort is not None and effort not in limits["efforts"]:
         return f"reasoning effort {effort!r} is not one of {list(limits['efforts'])}"
@@ -84,11 +73,9 @@ def _reasoning_problem(limits, primitive: Reasoning, target: Target) -> str | No
 
 
 LIMIT_CHECKS: Mapping[type, Callable] = {
-    Weights: _weights_problem, KVCachePrecision: _kv_cache_problem, Speculation: _speculation_problem,
-    TokenBias: _bias_problem, TokenMask: _mask_problem, Reasoning: _reasoning_problem,
-    Constraint: lambda limits, primitive, target: constraint_problem(limits, primitive),
-    Sampling: lambda limits, primitive, target: fields_problem(limits, primitive),
-    ToolCalls: lambda limits, primitive, target: tool_calls_problem(limits, primitive),
+    KVCachePrecision: kv_cache_problem, Speculation: speculation_problem, TokenBias: _bias_problem,
+    TokenMask: _mask_problem, Reasoning: _reasoning_problem, Constraint: constraint_problem,
+    Sampling: fields_problem, ToolCalls: tool_calls_problem,
 }
 
 
@@ -240,10 +227,10 @@ class VLLM(Engine):
         return Target(self._declarations, model, self._declarations.FAMILIES.get(model.family))
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
-        check = LIMIT_CHECKS.get(type(wanted.primitive))
-        if check is None:
-            return None
-        return check(capability.limits, wanted.primitive, self._target(wanted.model))
+        primitive = wanted.primitive
+        if isinstance(primitive, Weights):
+            return _weights_problem(capability.limits, primitive, self._target(wanted.model))
+        return check_limits(LIMIT_CHECKS, capability, primitive)
 
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive, self._target(wanted.model))

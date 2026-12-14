@@ -1,10 +1,11 @@
 """What every adapter needs alike: limit checks, request lowerings and response fields shared across engines."""
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Callable, Mapping
 
 from ..core.engine import Capability, ChatRequest, LaunchPatch, Lowering
-from ..core.primitives import Choices, Constraint, LogProbs, ToolCalls, Weights
+from ..core.primitives import (Choices, Constraint, KVCachePrecision, LogProbs, Primitive, Speculation,
+                               ToolCalls, Weights)
 
 RESPONSE_KEYS = ("id", "object", "created", "system_fingerprint", "choices", "usage")
 IDENTIFY_TIMEOUT_SECONDS = 30
@@ -12,6 +13,28 @@ HEALTH_PATH = "/health"
 # Where an engine reads the log-probabilities it returns, relative to a token mask: the `taken` limit of a declaration.
 BEFORE_MASK = "before the token mask"
 AFTER_MASK = "after the token mask"
+
+
+def check_limits(checks: Mapping[type, Callable], capability: Capability, primitive: Primitive) -> str | None:
+    check = checks.get(type(primitive))
+    if check is None:
+        return None
+    return check(capability.limits, primitive)
+
+
+def kv_cache_problem(limits: Mapping[str, object], primitive: KVCachePrecision) -> str | None:
+    if primitive.dtype not in limits["dtypes"]:
+        return f"cache data type {primitive.dtype} is not declared"
+    return None
+
+
+def speculation_problem(limits: Mapping[str, object], primitive: Speculation) -> str | None:
+    if primitive.method not in limits["methods"]:
+        return f"speculative method {primitive.method} is not declared"
+    maximum = limits.get("max_tokens")
+    if maximum is not None and not 1 <= primitive.tokens <= maximum:
+        return f"expected 1 to {maximum} draft tokens"
+    return None
 
 
 def formats_problem(limits: Mapping[str, object], primitive: Weights) -> str | None:

@@ -10,9 +10,9 @@ from ...core.plan import reasons_model
 from ...core.primitives import (Capacity, Choices, Constraint, LogProbs, Sampling, TokenBias, TokenMask, ToolCalls,
                                 Weights)
 from ...http import get_object
-from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, choices_lowering,
-                      constraint_problem, fields_problem, formats_problem, logprobs_lowering, request_lowering,
-                      standard_answer, tool_calls_lowering, tool_calls_problem)
+from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, check_limits,
+                      choices_lowering, constraint_problem, fields_problem, formats_problem, logprobs_lowering,
+                      request_lowering, standard_answer, tool_calls_lowering, tool_calls_problem)
 from . import b13043
 
 DECLARATIONS = {"b13043": b13043}
@@ -107,10 +107,7 @@ class LlamaCpp(Engine):
         return super().declared(primitive_type, model)
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
-        check = LIMIT_CHECKS.get(type(wanted.primitive))
-        if check is None:
-            return None
-        return check(capability.limits, wanted.primitive)
+        return check_limits(LIMIT_CHECKS, capability, wanted.primitive)
 
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive)
