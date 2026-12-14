@@ -253,7 +253,8 @@ def probe(arguments: argparse.Namespace) -> int:
     images = setup.profile.image_input()
     target = ProbeTarget(arguments.engine_url.rstrip("/"), setup.profile.release, serving["context_tokens"],
                          serving["parallel"], checkpoint, str(setup.store.derived_folder(artifact)),
-                         str(setup.store.checkpoint_path(artifact)), images)
+                         str(setup.store.checkpoint_path(artifact)), images,
+                         frozenset(entry.use for entry in setup.profile.techniques))
     chosen = probes_with_images if images else probes_for
     results = [check(target) for check in chosen(setup.profile.engine).values()]
     print("\n".join(result.line() for result in results))

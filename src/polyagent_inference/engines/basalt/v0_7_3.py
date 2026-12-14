@@ -9,7 +9,7 @@ RELEASE = "0.7.3"
 QWEN4 = Evidence.doc("docs/models/qwen4-35b-a3b.md")
 SAMPLING = Evidence.doc("docs/configuration/sampling.md")
 TOOLS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,)}
-REASONING = {"fields": ("effort",), "efforts": ("none", "low", "high", "xhigh")}
+REASONING = {"fields": ("effort",), "efforts": ("none", "low", "medium", "high", "xhigh", "max")}
 JSON_FORMATS = {"kinds": ("json_schema", "json_object"), "phases": ("answer",)}
 
 CAPABILITIES = (
@@ -25,11 +25,16 @@ CAPABILITIES = (
     Capability(LogProbs, "logprobs", {"taken": BEFORE_MASK}, Evidence.probe("logprobs")),
     Capability(Constraint, "response_format", JSON_FORMATS, Evidence.probe("constraint_json_schema"), Guarantee.HARD),
     Capability(Constraint, "grammar", {"kinds": ("grammar",), "dialects": ("gbnf",), "phases": ("answer",)},
-               Evidence.probe("constraint_script_grammar"), Guarantee.HARD),
+               Evidence.probe("constraint_script_grammar"), Guarantee.HARD, settings={"--gbnf-grammar": "on"}),
     Capability(ToolCalls, "tools", TOOLS, Evidence.probe("tool_calls")),
 )
 
+
+def _uses_grammar(primitives) -> bool:
+    return any(isinstance(item, Constraint) and item.kind == "grammar" for item in primitives)
+
+
 INCOMPATIBLE = (
     Incompatible(frozenset({ToolCalls, Constraint}),
-                 "tools may replace the requested answer format", Evidence.doc("serve/api/grammar.py")),
+                 "tools and a GBNF grammar cannot be combined", Evidence.doc("serve/handler.py"), _uses_grammar),
 )

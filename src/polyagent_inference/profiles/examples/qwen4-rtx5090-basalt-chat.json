@@ -11,6 +11,7 @@
   "serving": {"context_tokens": 32768, "parallel": 48},
   "techniques": [
     {"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
+    {"use": "script_guard", "params": {"allow": ["hangul", "latin", "greek"], "phase": "answer"}, "policy": "optional"},
     {"use": "sampling_preset", "params": {"task": "chat"}},
     {"use": "reasoning_policy", "params": {"budget": 256}, "policy": "default"}
   ]

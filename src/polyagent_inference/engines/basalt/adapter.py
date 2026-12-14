@@ -13,6 +13,12 @@ from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS,
                       tool_calls_lowering, tool_calls_problem)
 from . import v0_7_3
 
+DECLARATIONS = {v0_7_3.RELEASE: v0_7_3}
+NO_DRAFT = 0
+NO_LOOKUP = 0
+TARGET_TOKENS = 1
+LOADING_STATUS = 503
+PLE_STORAGE = "ram"
 PORT = 8080
 MODELS_MOUNT = "/models"
 SERVED_MODEL_NAME = "polyagent-engine"
@@ -77,7 +83,7 @@ def _kv(capability: Capability, primitive: KVCachePrecision) -> Lowering:
 
 def _speculation(capability: Capability, primitive: Speculation) -> Lowering:
     # A verification window includes the target's token. Disable prompt lookup so it cannot extend the window.
-    settings = {"--drafter": primitive.method, "--spec": primitive.tokens + 1, "--suffix-draft": 0}
+    settings = {"--drafter": primitive.method, "--spec": primitive.tokens + TARGET_TOKENS, "--suffix-draft": NO_LOOKUP}
     return Lowering(capability, LaunchPatch(settings))
 
 
@@ -97,7 +103,8 @@ CONSTRAINT_FIELDS = {**JSON_FORMAT_FIELDS, "grammar": lambda grammar: {"grammar"
 
 
 def _constraint(capability: Capability, primitive: Constraint) -> Lowering:
-    return request_lowering(capability, CONSTRAINT_FIELDS[primitive.kind](primitive.value))
+    fields = CONSTRAINT_FIELDS[primitive.kind](primitive.value)
+    return Lowering(capability, LaunchPatch(capability.settings), fields, capability.guarantee)
 
 
 LOWERINGS: Mapping[type, Callable] = {
@@ -107,15 +114,22 @@ LOWERINGS: Mapping[type, Callable] = {
 }
 
 
+def _add_fields(body: dict, fields: Mapping[str, object]) -> None:
+    overlap = body.keys() & fields.keys()
+    if overlap:
+        raise ValueError(f"repeated Basalt request fields: {sorted(overlap)}")
+    body.update(fields)
+
+
 class Basalt(Engine):
     name = "basalt"
-    releases = (v0_7_3.RELEASE,)
+    releases = tuple(DECLARATIONS)
 
     def capabilities(self) -> Sequence[Capability]:
-        return v0_7_3.CAPABILITIES
+        return DECLARATIONS[self.release].CAPABILITIES
 
     def incompatible(self) -> Sequence[Incompatible]:
-        return v0_7_3.INCOMPATIBLE
+        return DECLARATIONS[self.release].INCOMPATIBLE
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
         check = LIMIT_CHECKS.get(type(wanted.primitive))
@@ -130,7 +144,7 @@ class Basalt(Engine):
             raise ValueError("Basalt requires hardware.gpus 1")
         if "gpu_memory_gb" in hardware:
             raise ValueError("Basalt has a VRAM reserve but no declared gpu_memory_gb budget")
-        settings = {"--spec": 0, "--ple-io": "ram", "--health-loading": 503, "--gbnf-grammar": "on",
+        settings = {"--spec": NO_DRAFT, "--ple-io": PLE_STORAGE, "--health-loading": LOADING_STATUS,
                     **merged_settings(lowerings)}
         flags = [text for flag, value in settings.items() for text in (flag, str(value))]
         arguments = ("--host", "0.0.0.0", "--port", str(PORT), "--allowed-host", container_name, *flags)
@@ -141,10 +155,7 @@ class Basalt(Engine):
     def build_request(self, request: ChatRequest, lowerings: Sequence[Lowering]) -> dict:
         body = chat_body(SERVED_MODEL_NAME, request)
         for lowering in lowerings:
-            overlap = body.keys() & lowering.request.keys()
-            if overlap:
-                raise ValueError(f"repeated Basalt request fields: {sorted(overlap)}")
-            body.update(lowering.request)
+            _add_fields(body, lowering.request)
         return body
 
     def read_response(self, raw: Mapping[str, object]) -> dict:

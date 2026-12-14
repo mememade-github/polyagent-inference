@@ -36,6 +36,7 @@ class ProbeTarget:
     mask_folder: str           # host folder of the checkpoint's derived files, mounted into an engine that reads masks
     vocabulary: str = ""       # host path the checkpoint's vocabulary is read from, for probes that derive a mask
     images: ImageInput | None = None    # the profile's image input; None: a text-only launch
+    techniques: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

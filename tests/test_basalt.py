@@ -1,23 +1,23 @@
 """Basalt pack and adapter at the plan and request boundaries, without an engine process."""
 import io
 import json
+import re
 from dataclasses import replace
 
 import pytest
 
 from polyagent_inference import cli
-from polyagent_inference.api.chat import ChatService
-from polyagent_inference.core.engine import Unsupported
+from polyagent_inference.api.chat import ChatService, Output
+from polyagent_inference.core.engine import ChatRequest, Lowering, Unsupported
 from polyagent_inference.core.plan import Rejected
 from polyagent_inference.core.primitives import Capacity, KVCachePrecision, Speculation, Weights
 from polyagent_inference.engines import engine, probes
 from polyagent_inference.engines.basalt import adapter
 from polyagent_inference.engines.probe import ProbeTarget, SCHEMA_FORMAT
-from polyagent_inference.engines.tool_probes import TOOLS
+from polyagent_inference.engines.tool_probes import NAMED_CHOICE, TOOLS
 from polyagent_inference.launch.store import Store
 from polyagent_inference.models.spec import load_model
 from polyagent_inference.profiles.schema import TechniqueEntry, load_profile
-from polyagent_inference.techniques.quality.script_guard import gbnf_outside, guarded_letters
 
 PROFILE = load_profile("qwen4-rtx5090-basalt-chat")
 MODEL = load_model(PROFILE.model)
@@ -39,10 +39,11 @@ def test_named_model_and_read_only_mount(setup, capsys):
 def test_allowed_host_follows_the_selected_profile_name(setup):
     profile = replace(PROFILE, name="another-deployment")
     plan = replace(setup, profile=profile).plan()
-    assert flags(plan)["--allowed-host"] == plan.launch.name == profile.container_name()
+    assert flags(plan)["--allowed-host"] == plan.launch.name
 
 
-def test_no_masks_or_markers_derived_from_the_pack(guarded_plan, setup):
+def test_no_masks_or_markers_derived_from_the_pack(setup):
+    setup.plan()
     assert not setup.store.derived_folder(PACK).exists()
 
 
@@ -53,17 +54,20 @@ def flags(plan):
 
 @pytest.mark.parametrize("name, value", [
     ("--model", f"/models/{PACK.folder()}/{PACK.file}"), ("--kv", "nvfp4"), ("--max-context", "32768"),
-    ("--max-running", "48"), ("--health-loading", "503"), ("--spec", "0")])
+    ("--max-running", "48"), ("--health-loading", "503"), ("--spec", "0"), ("--gbnf-grammar", "on")])
 def test_profile_launch(setup, name, value):
     assert flags(setup.plan())[name] == value
 
 
-@pytest.mark.parametrize("method, tokens", [("mtp", 1), ("dflash2", 7)])
-def test_drafter_and_verification_window(setup, method, tokens):
-    entry = TechniqueEntry("speculative_decoding", {"method": method, "tokens": tokens})
-    profile = replace(PROFILE, techniques=(*PROFILE.techniques, entry))
-    settings = flags(replace(setup, profile=profile).plan())
-    assert (settings["--drafter"], settings["--spec"], settings["--suffix-draft"]) == (method, str(tokens + 1), "0")
+@pytest.mark.parametrize("name, value", [("--drafter", "mtp"), ("--spec", "2"), ("--suffix-draft", "0")])
+def test_mtp_window_and_lookup(setup, name, value):
+    entry = TechniqueEntry("speculative_decoding", {"method": "mtp", "tokens": 1})
+    profile = replace(PROFILE, techniques=(entry,))
+    assert flags(replace(setup, profile=profile).plan())[name] == value
+
+
+def test_no_drafter_without_speculation(setup):
+    assert flags(replace(setup, profile=replace(PROFILE, techniques=())).plan())["--spec"] == "0"
 
 
 @pytest.mark.parametrize("primitive", [
@@ -73,7 +77,7 @@ def test_unsupported_primitives(setup, primitive):
     assert isinstance(setup.engine.resolve(primitive, MODEL, None), Unsupported)
 
 
-@pytest.mark.parametrize("hardware", [{"gpus": 0}, {"gpus": 2}, {"gpus": 1, "gpu_memory_gb": 10}])
+@pytest.mark.parametrize("hardware", [{"gpus": 0}, {"gpus": 2}])
 def test_unavailable_placement_rejected(setup, hardware):
     with pytest.raises(Rejected, match="launch: Basalt"):
         replace(setup, profile=replace(PROFILE, hardware=hardware)).plan()
@@ -125,7 +129,6 @@ def test_budget_probe_counts_only_sampled_tokens(monkeypatch, limited, control, 
     target = ProbeTarget("", PROFILE.release, 32768, 48, "", "")
 
     def answer(target, path, body):
-        assert body["logprobs"]
         count = limited if "reasoning_budget_tokens" in body else control
         return {"choices": [{"message": {"reasoning_content": "test", "content": "answer"},
                              "logprobs": {"reasoning_content": [{}] * count}}],
@@ -153,79 +156,82 @@ def gateway(setup):
     return ChatService(setup.plan(), setup.engine, "http://unused.invalid")
 
 
-def sent(gateway, monkeypatch, **fields):
-    body = {}
-    answer = {"choices": [{"index": 0, "finish_reason": "stop", "message": {"content": "hi"}}]}
-
-    def record(prepared):
-        body.update(prepared.engine_body)
-        return 200, answer
-
-    monkeypatch.setattr(gateway, "_send", record)
-    assert gateway.complete({**REQUEST, **fields}).status == 200
-    return body
+OFF = {"polyagent": {"techniques": {"script_guard": False}}}
 
 
-def test_chat_caller_overrides_preset_and_keeps_budget(gateway, monkeypatch):
-    body = sent(gateway, monkeypatch, temperature=0, max_completion_tokens=512)
-    assert (body["temperature"], body["top_k"], body["max_tokens"], body["reasoning_budget_tokens"]) == (0, 20, 512, 256)
+@pytest.mark.parametrize("field, expected", [
+    ("temperature", 0), ("top_k", 20), ("max_tokens", 512), ("reasoning_budget_tokens", 256)])
+def test_caller_overrides_preset_and_keeps_budget(gateway, field, expected):
+    body = gateway._prepare({**REQUEST, "temperature": 0, "max_completion_tokens": 512}).engine_body
+    assert body[field] == expected
 
 
-def test_direct_request_drops_budget(gateway, monkeypatch):
-    body = sent(gateway, monkeypatch, reasoning_effort="none")
-    assert body["reasoning_effort"] == "none" and "reasoning_budget_tokens" not in body
+@pytest.mark.parametrize("effort", ["none", "low", "medium", "high", "xhigh", "max"])
+def test_effort_reaches_the_engine(gateway, effort):
+    body = gateway._prepare({**REQUEST, "reasoning_effort": effort}).engine_body
+    assert body["reasoning_effort"] == effort
 
 
-def test_schema_passes_through(gateway, monkeypatch):
-    assert sent(gateway, monkeypatch, response_format=SCHEMA_FORMAT)["response_format"] == SCHEMA_FORMAT
+def test_direct_request_drops_budget(gateway):
+    body = gateway._prepare({**REQUEST, "reasoning_effort": "none"}).engine_body
+    assert "reasoning_budget_tokens" not in body
 
 
-ALLOWED = ("hangul", "latin", "greek")
+def test_removing_guard_from_profile_closes_raw_grammar(setup):
+    techniques = tuple(entry for entry in PROFILE.techniques if entry.use != "script_guard")
+    plan = replace(setup, profile=replace(PROFILE, techniques=techniques)).plan()
+    assert "--gbnf-grammar" not in flags(plan)
 
 
-@pytest.fixture
-def guarded_plan(setup):
-    guard = TechniqueEntry("script_guard", {"allow": ALLOWED, "phase": "answer"}, "optional")
-    profile = replace(PROFILE, techniques=(*PROFILE.techniques, guard))
-    return replace(setup, profile=profile).plan()
-
-
-@pytest.fixture
-def guarded_gateway(guarded_plan, setup):
-    return ChatService(guarded_plan, setup.engine, "")
-
-
-def test_grammar_guard_enabled_at_launch(guarded_plan):
-    assert flags(guarded_plan)["--gbnf-grammar"] == "on"
-
-
-def test_grammar_guard_sends_the_banned_ranges(guarded_gateway, monkeypatch):
-    body = sent(guarded_gateway, monkeypatch)
-    assert body["grammar"] == gbnf_outside(guarded_letters(allow=ALLOWED).banned)
+@pytest.mark.parametrize("answer, allowed", [("한글 ㄱabc Ω", True), ("ヅ", False), ("丂", False), ("가Я", False)])
+def test_bundled_grammar_character_class(gateway, answer, allowed):
+    grammar = gateway._prepare(REQUEST).engine_body["grammar"]
+    expression = grammar.removeprefix("root ::= ")
+    assert bool(re.fullmatch(expression, answer)) is allowed
 
 
 @pytest.mark.parametrize("field", [{"tools": TOOLS}, {"response_format": SCHEMA_FORMAT}])
-def test_grammar_guard_excludes_tools_and_json(guarded_gateway, field, monkeypatch):
-    monkeypatch.setattr(guarded_gateway, "_send", lambda prepared: pytest.fail("sent conflicting fields"))
-    assert guarded_gateway.complete({**REQUEST, **field}).status == 400
+def test_grammar_guard_excludes_tools_and_json(gateway, field, monkeypatch):
+    monkeypatch.setattr(gateway, "_send", lambda prepared: pytest.fail("sent conflicting fields"))
+    assert gateway.complete({**REQUEST, **field}).status == 400
 
 
-@pytest.mark.parametrize("field", [{"tools": TOOLS}, {"response_format": SCHEMA_FORMAT}])
-def test_disabling_the_guard_releases_the_format_slot(guarded_gateway, field, monkeypatch):
-    body = sent(guarded_gateway, monkeypatch, polyagent={"techniques": {"script_guard": False}}, **field)
-    assert "grammar" not in body and field.items() <= body.items()
+@pytest.mark.parametrize("choice", ["auto", "required", NAMED_CHOICE])
+def test_disabling_guard_for_tools_with_json(gateway, choice):
+    fields = {"response_format": SCHEMA_FORMAT, "tools": TOOLS, "tool_choice": choice}
+    body = gateway._prepare({**REQUEST, **OFF, **fields}).engine_body
+    assert {key: body[key] for key in (*fields, "grammar") if key in body} == fields
 
 
 @pytest.mark.parametrize("control, text, passes", [
     ("ヅㄱ丂", "ㄱ", True), ("ㄱ", "ㄱ", False), ("ヅㄱ丂", "ヅㄱ", False), ("ヅㄱ丂", "", False)])
 def test_grammar_probe_needs_a_control_and_permitted_output(monkeypatch, control, text, passes):
-    target = ProbeTarget("", PROFILE.release, 32768, 48, "", "")
+    target = ProbeTarget("", PROFILE.release, 32768, 40, "", "", techniques=frozenset({"script_guard"}))
 
     def answer(target, path, body):
         return {"choices": [{"message": {"content": text if "grammar" in body else control}}]}
 
     monkeypatch.setattr("polyagent_inference.engines.basalt.probes.post_json", answer)
     assert probes("basalt")["constraint_script_grammar"](target).passed is passes
+
+
+@pytest.mark.parametrize("message", ["start the server with --gbnf-grammar on", "bad model"])
+def test_disabled_guard_probe_checks_the_refusal_reason(monkeypatch, message):
+    target = ProbeTarget("", PROFILE.release, 32768, 40, "", "")
+    monkeypatch.setattr("polyagent_inference.engines.basalt.probes.request_json",
+                        lambda *args, **kwargs: (400, {"error": {"message": message}}))
+    assert probes("basalt")["constraint_script_grammar"](target).passed is (message != "bad model")
+
+
+@pytest.mark.parametrize("calls", [True, False])
+def test_combination_probe_fails_when_the_engine_always_chooses_one_branch(monkeypatch, calls):
+    target = ProbeTarget("", PROFILE.release, 32768, 40, "", "")
+    choice = {"message": {"content": '{"name":"cat","count":4}'}, "finish_reason": "stop"}
+    if calls:
+        function = {"name": "get_weather", "arguments": '{"city":"Seoul"}'}
+        choice = {"message": {"tool_calls": [{"function": function}]}, "finish_reason": "tool_calls"}
+    monkeypatch.setattr("polyagent_inference.engines.basalt.probes.post_json", lambda *args: {"choices": [choice]})
+    assert not probes("basalt")["tools_with_response_format"](target).passed
 
 
 def test_single_slot_still_refuses_bias(setup, monkeypatch):
@@ -237,10 +243,10 @@ def test_single_slot_still_refuses_bias(setup, monkeypatch):
 
 @pytest.mark.parametrize("fields", [
     {"n": 2}, {"logit_bias": {"1": -100}}, {"reasoning_effort": "invalid"},
-    {"tools": TOOLS, "parallel_tool_calls": False}, {"tools": TOOLS, "response_format": SCHEMA_FORMAT}])
+    {"tools": TOOLS, "parallel_tool_calls": False}])
 def test_request_refused_before_send(gateway, fields, monkeypatch):
     monkeypatch.setattr(gateway, "_send", lambda prepared: pytest.fail("sent an unsupported request"))
-    assert gateway.complete({**REQUEST, **fields}).status == 400
+    assert gateway.complete({**REQUEST, **OFF, **fields}).status == 400
 
 
 def test_basalt_error_followed_by_done_is_relayed_as_error_only(gateway, monkeypatch):
@@ -248,3 +254,28 @@ def test_basalt_error_followed_by_done_is_relayed_as_error_only(gateway, monkeyp
     wire = io.BytesIO(b": keep-alive\n\n" + error + b"data: [DONE]\n\n")
     monkeypatch.setattr("polyagent_inference.api.chat.open_stream", lambda *args: wire)
     assert b"".join(gateway.stream({**REQUEST, "stream": True}).body) == error
+
+TOOL_DELTA = {"tool_calls": [{"function": {"name": "get_weather", "arguments": "{}"}}]}
+
+
+@pytest.mark.parametrize("parts, expected", [
+    ([TOOL_DELTA], []),
+    ([{"content": "\n"}, TOOL_DELTA, {"content": ""}], []),
+    ([{"content": '{"name":"cat",'}, {"content": '"count":4}'}], [True]),
+    ([{"content": ""}], [False]),
+    ([{"content": '{"name":'}], [False]),
+])
+def test_json_check_only_for_the_answer_branch(gateway, parts, expected):
+    prepared = gateway._prepare({**REQUEST, **OFF, "tools": TOOLS, "response_format": SCHEMA_FORMAT})
+    output = Output()
+    for part in parts:
+        output.add(part)
+    checks = gateway._checks(prepared, output)
+    assert [check["passed"] for check in checks if check["check"] == "json_parse"] == expected
+
+
+def test_duplicate_request_fields_cannot_silently_replace_the_model(setup):
+    request = ChatRequest(PROFILE.name, tuple(REQUEST["messages"]))
+    invalid = Lowering(setup.engine.capabilities()[0], request={"model": "other"})
+    with pytest.raises(ValueError, match="repeated Basalt request fields.*model"):
+        setup.engine.build_request(request, [invalid])

@@ -120,12 +120,15 @@ def checked_text(part: Mapping[str, object]) -> str:
 class Output:
     """One choice's answer as the report reads it: its text, and what the output checks read (`checked_text`)."""
 
-    content: str = ""
+    content: str | None = ""    # a tool call takes the place of a formatted answer
     checked: str = ""
 
     def add(self, part: Mapping[str, object]) -> None:
-        self.content += part.get("content") or ""
         self.checked += checked_text(part)
+        if part.get("tool_calls"):
+            self.content = None
+        if self.content is not None:
+            self.content += part.get("content") or ""
 
 
 def collect(outputs: dict[int, Output], choices: Iterable[Mapping[str, object]], part: str) -> None:
@@ -247,7 +250,7 @@ class ChatService:
     @staticmethod
     def _checks(prepared: Prepared, output: Output) -> list[dict]:
         checks = [OUTPUT_CHECKS[check.op](dict(check.params), output.checked) for check in prepared.resolution.gateway]
-        if prepared.wants_json:
+        if prepared.wants_json and output.content is not None:
             checks.append(json_check(output.content))
         return checks
 

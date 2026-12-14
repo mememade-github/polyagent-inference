@@ -1,11 +1,12 @@
 """Check the running Basalt server against the selected profile."""
 from __future__ import annotations
 
+from ...http import request_json
 from ...techniques.quality.script_guard import count_in, gbnf_outside, guarded_letters
 from ..output_probes import OutputProbes
-from ..probe import (CHAT_PATH, SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeResult, ProbeTarget, get_json, guarded,
-                     matches_schema, post_json)
-from ..tool_probes import ToolProbes
+from ..probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeResult, ProbeTarget, get_json, guarded,
+                     matches_schema, post_json, refused_for)
+from ..tool_probes import ONE_CALL_PROMPT, WEATHER, ToolProbes, calls_of, well_formed
 from .adapter import MODELS_MOUNT, SERVED_MODEL_NAME
 
 DIRECT = {"reasoning_effort": "none"}
@@ -65,12 +66,32 @@ def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
     # Each letter spans several tokens in the pinned pack, including the permitted jamo.
     letters = guarded_letters(allow=("hangul", "latin", "greek"))
     prompt = "Copy exactly once, with no other text or punctuation: ヅㄱ丂"
-    control = _answer(target, prompt, **DIRECT)["choices"][0]["message"]["content"]
     fields = {"grammar": gbnf_outside(letters.banned)}
+    if "script_guard" not in target.techniques:
+        return _grammar_disabled(target, fields)
+    control = _answer(target, prompt, **DIRECT)["choices"][0]["message"]["content"]
     text = _answer(target, prompt, **DIRECT, **fields)["choices"][0]["message"]["content"]
     before, after = (count_in(value, letters.banned) for value in (control, text))
     passed = before > 0 and after == 0 and "ㄱ" in text
     return ProbeResult("constraint_script_grammar", passed, f"banned {before} -> {after}, kept jamo={'ㄱ' in text}")
+
+
+def _grammar_disabled(target: ProbeTarget, fields: dict) -> ProbeResult:
+    body = {"model": SERVED_MODEL_NAME, "messages": [{"role": "user", "content": "Hi"}], **fields}
+    status, answer = request_json("POST", target.base_url + CHAT_PATH, body, timeout=PROBE_TIMEOUT_SECONDS)
+    passed = refused_for(status, answer, "start the server with --gbnf-grammar on")
+    return ProbeResult("constraint_script_grammar", passed, f"no guard configured, grammar request HTTP {status}")
+
+
+def tools_with_response_format(target: ProbeTarget) -> ProbeResult:
+    fields = {"tools": [WEATHER], "tool_choice": "auto", "response_format": SCHEMA_FORMAT, **DIRECT}
+    tool = _answer(target, ONE_CALL_PROMPT, **fields)["choices"][0]
+    prompt = 'Do not call tools. Output only the JSON object {"x":7}.'
+    answer = _answer(target, prompt, **fields)["choices"][0]
+    calls = calls_of(tool)
+    parsed = bool(calls) and all(map(well_formed, calls)) and tool["finish_reason"] == "tool_calls"
+    shaped = not calls_of(answer) and matches_schema(answer["message"].get("content") or "")
+    return ProbeResult("tools_with_response_format", parsed and shaped, f"parsed call={parsed}, schema answer={shaped}")
 
 
 TOOLS = ToolProbes(SERVED_MODEL_NAME)
@@ -78,5 +99,5 @@ OUTPUT = OutputProbes(SERVED_MODEL_NAME, DIRECT)
 PROBES = {check.__name__: guarded(check.__name__, check) for check in (
     identify, capacity, reasoning_budget, constraint_json_schema, constraint_script_grammar,
     TOOLS.tool_calls, TOOLS.tool_choice_required,
-    TOOLS.tool_choice_function, OUTPUT.logprobs,
+    TOOLS.tool_choice_function, tools_with_response_format, OUTPUT.logprobs,
 )}
