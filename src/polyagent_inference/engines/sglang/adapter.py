@@ -150,7 +150,7 @@ class SGLang(Engine):
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive)
 
-    def launch_spec(self, model, checkpoint, lowerings: Sequence[Lowering],
+    def launch_spec(self, model, container_name, lowerings: Sequence[Lowering],
                     hardware: Mapping[str, object]) -> LaunchSpec:
         if not hardware.get("gpus"):
             raise ValueError(f"{self.name} {self.release} is declared for GPU launches only; set hardware.gpus")

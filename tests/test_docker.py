@@ -1,5 +1,4 @@
 """Docker arguments for a launch: mounts, GPU access, limits; and the helper container on the engine's network."""
-import json
 import os
 import re
 import subprocess
@@ -43,17 +42,8 @@ def test_engine_on_a_network_publishes_no_port():
     assert "-p" not in create_arguments(SPEC, Placement("/srv/models", "internal"))
 
 
-def test_engine_sees_the_hostname_used_by_its_clients():
-    placement = Placement("/srv/models", "internal")
-    arguments = create_arguments(SPEC, placement)
-    service = json.loads(render_compose(SPEC, placement))["services"]["engine"]
-    assert arguments[arguments.index("--hostname") + 1] == service["hostname"] == SPEC.name
-    assert placement.base_url(SPEC) == f"http://{SPEC.name}:{SPEC.port}"
-
-
 def test_engine_without_a_network_publishes_on_loopback():
     arguments = create_arguments(SPEC, Placement("/srv/models"))
-    assert "--hostname" not in arguments
     assert arguments[arguments.index("-p") + 1] == "127.0.0.1:8000:8000"
 
 

@@ -175,7 +175,7 @@ class Engine(ABC):
         """The launch settings and request fields that carry the primitive through `capability`."""
 
     @abstractmethod
-    def launch_spec(self, model, checkpoint, lowerings: Sequence[Lowering],
+    def launch_spec(self, model, container_name, lowerings: Sequence[Lowering],
                     hardware: Mapping[str, object]) -> LaunchSpec:
         """Arguments, mounts and health check. The planner adds image, name and limits."""
 

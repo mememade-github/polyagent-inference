@@ -111,6 +111,12 @@ def test_named_model_and_read_only_mount(setup, capsys):
     assert service["volumes"] == [f"{setup.store.checkpoint_folder(PACK)}:/models/{PACK.folder()}:ro"]
 
 
+def test_allowed_host_follows_the_selected_profile_name(setup):
+    profile = replace(PROFILE, name="another-deployment")
+    plan = replace(setup, profile=profile).plan()
+    assert flags(plan)["--allowed-host"] == plan.launch.name == profile.container_name()
+
+
 def test_profile_builds_markers_from_the_pack(setup):
     setup.plan()
     assert json.loads((setup.store.derived_folder(PACK) / "markers.json").read_text()) == {"open": 3, "close": 4}

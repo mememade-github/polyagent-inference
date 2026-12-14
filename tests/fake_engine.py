@@ -61,7 +61,7 @@ class FakeEngine(Engine):
         return Lowering(capability, LaunchPatch(capability.settings), {capability.via: kind_of(wanted.primitive)},
                         guarantee=capability.guarantee)
 
-    def launch_spec(self, model, checkpoint, lowerings, hardware) -> LaunchSpec:
+    def launch_spec(self, model, container_name, lowerings, hardware) -> LaunchSpec:
         return LaunchSpec("", (), {}, (), FAKE_PORT, "/health")
 
     def build_request(self, request: ChatRequest, lowerings) -> dict:

@@ -124,7 +124,7 @@ class Basalt(Engine):
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive)
 
-    def launch_spec(self, model, checkpoint, lowerings: Sequence[Lowering],
+    def launch_spec(self, model, container_name, lowerings: Sequence[Lowering],
                     hardware: Mapping[str, object]) -> LaunchSpec:
         if hardware.get("gpus") != 1:
             raise ValueError("Basalt requires hardware.gpus 1")
@@ -133,7 +133,7 @@ class Basalt(Engine):
         settings = {"--spec": 0, "--ple-io": "ram", "--health-loading": 503, "--gbnf-grammar": "on",
                     **merged_settings(lowerings)}
         flags = [text for flag, value in settings.items() for text in (flag, str(value))]
-        arguments = ("--host", "0.0.0.0", "--port", str(PORT), *flags)
+        arguments = ("--host", "0.0.0.0", "--port", str(PORT), "--allowed-host", container_name, *flags)
         return LaunchSpec(image="", arguments=arguments, environment={}, mounts=merged_mounts(lowerings),
                           port=PORT, health_path=HEALTH_PATH, start_timeout_seconds=START_TIMEOUT_SECONDS,
                           gpus=True, shm_gb=hardware.get("shm_gb"))

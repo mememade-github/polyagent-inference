@@ -389,7 +389,7 @@ def finish(run: Run) -> Plan:
 
 def _launch_spec(run: Run, lowerings):
     try:
-        spec = run.engine.launch_spec(run.model, run.checkpoint, lowerings, run.profile.hardware)
+        spec = run.engine.launch_spec(run.model, run.profile.container_name(), lowerings, run.profile.hardware)
     except ValueError as problem:
         raise Rejected([f"launch: {problem}"]) from problem
     hardware = run.profile.hardware
