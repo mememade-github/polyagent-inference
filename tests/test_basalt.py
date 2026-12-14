@@ -84,10 +84,11 @@ def test_unavailable_placement_rejected(setup, hardware):
         replace(setup, profile=replace(PROFILE, hardware=hardware)).plan()
 
 
-def test_reserve_tracks_the_budget(setup):
-    hardware = {**PROFILE.hardware, "gpu_total_gb": 32, "gpu_memory_gb": 30.5}
+@pytest.mark.parametrize("budget, reserve", [(30.5, "1536"), (30.4, "1639")])
+def test_reserve_tracks_the_budget(setup, budget, reserve):
+    hardware = {**PROFILE.hardware, "gpu_total_gb": 32, "gpu_memory_gb": budget}
     profile = replace(PROFILE, hardware=hardware)
-    assert flags(replace(setup, profile=profile).plan())["--vram-reserve-mib"] == "1536"
+    assert flags(replace(setup, profile=profile).plan())["--vram-reserve-mib"] == reserve
 
 
 def test_budget_below_observed_weight_placement_is_rejected(setup):
@@ -218,14 +219,18 @@ def test_disabling_guard_for_tools_with_json(gateway, choice):
 
 @pytest.mark.parametrize("control, text, passes", [
     ("ヅㄱ丂", "ㄱ", True), ("ㄱ", "ㄱ", False), ("ヅㄱ丂", "ヅㄱ", False), ("ヅㄱ丂", "", False)])
-def test_grammar_probe_needs_a_control_and_permitted_output(monkeypatch, control, text, passes):
-    target = ProbeTarget("", PROFILE.release, 32768, 40, "", "", techniques=frozenset({"script_guard"}))
+def test_grammar_probe_needs_a_control_and_permitted_output(setup, monkeypatch, control, text, passes):
+    name = "constraint_script_grammar"
+    monkeypatch.setattr(cli, "probes_for", lambda engine: {name: probes(engine)[name]})
 
     def answer(target, path, body):
         return {"choices": [{"message": {"content": text if "grammar" in body else control}}]}
 
     monkeypatch.setattr("polyagent_inference.engines.basalt.probes.post_json", answer)
-    assert probes("basalt")["constraint_script_grammar"](target).passed is passes
+    monkeypatch.setattr("polyagent_inference.engines.basalt.probes.request_json",
+                        lambda *args, **kwargs: pytest.fail("the bundled guard needs an active grammar probe"))
+    result = cli.main(["--home", str(setup.store.root), "probe", PROFILE.name, "--engine-url", "http://engine"])
+    assert result == (cli.SUCCESS if passes else cli.FAILURE)
 
 
 @pytest.mark.parametrize("message", ["start the server with --gbnf-grammar on", "bad model"])

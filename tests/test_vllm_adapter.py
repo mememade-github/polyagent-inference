@@ -33,10 +33,10 @@ def engine():
     return VLLM(BUILD)
 
 
-def plan(tmp_path, *entries, techniques=None, hardware=None):
+def plan(tmp_path, *entries, techniques=None, hardware=None, model=THINKER):
     catalogue = Catalogue({**registry(), **(techniques or {})}, FIELDS, tuple(OUTPUT_CHECKS))
     profile = thinker_profile(*entries, hardware=hardware)
-    return Planner(VLLM(BUILD), thinker_store(tmp_path), catalogue).plan(profile, THINKER)
+    return Planner(VLLM(BUILD), thinker_store(tmp_path), catalogue).plan(profile, model)
 
 
 # Releases.
@@ -354,6 +354,14 @@ def test_the_byte_path_probe_needs_the_permitted_letter_with_the_tail_rule(tmp_p
 def test_no_markers_without_the_plugin(tmp_path):
     plan(tmp_path, {"use": "reasoning_policy", "params": {"budget": 32}})
     assert not (tmp_path / "home" / "derived" / "Tiny-Thinker" / "markers.json").exists()
+
+
+def test_plan_rejects_a_marker_missing_from_the_plugin_vocabulary(tmp_path):
+    reasoning = dataclasses.replace(THINKER.reasoning, open="<missing>")
+    model = dataclasses.replace(THINKER, reasoning=reasoning)
+    guard = {"use": "script_guard", "params": {"forbid": ["Han"], "phase": "answer"}}
+    with pytest.raises(Rejected, match="launch files: reasoning marker '<missing>' is not exactly one token"):
+        plan(tmp_path, guard, model=model)
 
 
 def test_markers_are_written_for_the_plugin(tmp_path):
