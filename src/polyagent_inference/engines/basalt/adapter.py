@@ -1,6 +1,7 @@
 """Single-GPU Basalt Chat Completions adapter."""
 from __future__ import annotations
 
+from math import ceil
 from typing import Callable, Mapping, Sequence
 
 from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering,
@@ -14,6 +15,7 @@ from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS,
 from . import v0_7_3
 
 DECLARATIONS = {v0_7_3.RELEASE: v0_7_3}
+MIB_PER_GIB = 1024
 NO_DRAFT = 0
 NO_LOOKUP = 0
 TARGET_TOKENS = 1
@@ -114,6 +116,14 @@ LOWERINGS: Mapping[type, Callable] = {
 }
 
 
+def _reserve(hardware: Mapping[str, object]) -> dict[str, int]:
+    """Reserve the part outside the cache budget. Request scratch can still use that space."""
+    if "gpu_memory_gb" not in hardware:
+        return {}
+    spare = hardware["gpu_total_gb"] - hardware["gpu_memory_gb"]
+    return {"--vram-reserve-mib": ceil(spare * MIB_PER_GIB)}
+
+
 def _add_fields(body: dict, fields: Mapping[str, object]) -> None:
     overlap = body.keys() & fields.keys()
     if overlap:
@@ -142,10 +152,8 @@ class Basalt(Engine):
                     hardware: Mapping[str, object]) -> LaunchSpec:
         if hardware.get("gpus") != 1:
             raise ValueError("Basalt requires hardware.gpus 1")
-        if "gpu_memory_gb" in hardware:
-            raise ValueError("Basalt has a VRAM reserve but no declared gpu_memory_gb budget")
         settings = {"--spec": NO_DRAFT, "--ple-io": PLE_STORAGE, "--health-loading": LOADING_STATUS,
-                    **merged_settings(lowerings)}
+                    **_reserve(hardware), **merged_settings(lowerings)}
         flags = [text for flag, value in settings.items() for text in (flag, str(value))]
         arguments = ("--host", "0.0.0.0", "--port", str(PORT), "--allowed-host", container_name, *flags)
         return LaunchSpec(image="", arguments=arguments, environment={}, mounts=merged_mounts(lowerings),

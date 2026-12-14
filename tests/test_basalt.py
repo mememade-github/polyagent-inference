@@ -54,7 +54,8 @@ def flags(plan):
 
 @pytest.mark.parametrize("name, value", [
     ("--model", f"/models/{PACK.folder()}/{PACK.file}"), ("--kv", "nvfp4"), ("--max-context", "32768"),
-    ("--max-running", "48"), ("--health-loading", "503"), ("--spec", "0"), ("--gbnf-grammar", "on")])
+    ("--max-running", "40"), ("--health-loading", "503"), ("--spec", "8"), ("--drafter", "dflash2"),
+    ("--vram-reserve-mib", "3072"), ("--gbnf-grammar", "on")])
 def test_profile_launch(setup, name, value):
     assert flags(setup.plan())[name] == value
 
@@ -81,6 +82,18 @@ def test_unsupported_primitives(setup, primitive):
 def test_unavailable_placement_rejected(setup, hardware):
     with pytest.raises(Rejected, match="launch: Basalt"):
         replace(setup, profile=replace(PROFILE, hardware=hardware)).plan()
+
+
+def test_reserve_tracks_the_budget(setup):
+    hardware = {**PROFILE.hardware, "gpu_total_gb": 32, "gpu_memory_gb": 30.5}
+    profile = replace(PROFILE, hardware=hardware)
+    assert flags(replace(setup, profile=profile).plan())["--vram-reserve-mib"] == "1536"
+
+
+def test_budget_below_observed_weight_placement_is_rejected(setup):
+    profile = replace(PROFILE, hardware={**PROFILE.hardware, "gpu_memory_gb": 18})
+    with pytest.raises(Rejected, match="checkpoint does not fit"):
+        replace(setup, profile=profile).plan()
 
 
 def test_dflash2_not_enabled_on_vllm():
