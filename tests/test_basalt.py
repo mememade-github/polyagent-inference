@@ -54,7 +54,7 @@ def flags(plan):
 
 @pytest.mark.parametrize("name, value", [
     ("--model", f"/models/{PACK.folder()}/{PACK.file}"), ("--kv", "nvfp4"), ("--max-context", "32768"),
-    ("--max-running", "40"), ("--health-loading", "503"), ("--spec", "8"), ("--drafter", "dflash2"),
+    ("--max-running", "28"), ("--health-loading", "503"), ("--spec", "8"), ("--drafter", "dflash2"),
     ("--vram-reserve-mib", "3072"), ("--gbnf-grammar", "on")])
 def test_profile_launch(setup, name, value):
     assert flags(setup.plan())[name] == value

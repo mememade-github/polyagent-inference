@@ -8,7 +8,7 @@
     "image": "polyagent-inference-basalt:0.7.3-r1"
   },
   "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64, "gpu_total_gb": 31.8, "gpu_memory_gb": 28.8},
-  "serving": {"context_tokens": 32768, "parallel": 40},
+  "serving": {"context_tokens": 32768, "parallel": 28},
   "techniques": [
     {"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
     {"use": "speculative_decoding", "params": {"method": "dflash2", "tokens": 7}},
