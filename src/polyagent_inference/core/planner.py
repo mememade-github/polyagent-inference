@@ -80,7 +80,12 @@ class Planner:
         claim_launch_settings(run)
         reject_empty_menus(run)
         run.stop_if_rejected()
-        return finish(run)
+        plan = finish(run)
+        try:
+            run.engine.prepare_launch_files(plan, run.store)
+        except (FileNotFoundError, ValueError) as problem:
+            raise Rejected([f"launch files: {problem}"]) from problem
+        return plan
 
 
 # Step 1. Validate.
@@ -179,22 +184,13 @@ def _lower_profile_primitive(run: Run, primitive: Primitive) -> None:
 def prepare_derived_files(run: Run) -> None:
     for name in list(run.uses):
         _prepare(run, name)
-    _write_markers(run)
-
-
-def _write_markers(run: Run) -> None:
-    """The reasoning markers as token ids, for an engine plugin that must tell reasoning from answer."""
-    if not reasons_model(run.model) or not run.uses:
-        return
-    reasoning = run.model.reasoning
-    try:
-        run.store.markers(run.checkpoint, reasoning.open, reasoning.close)
-    except (FileNotFoundError, ValueError) as problem:
-        run.reasons.append(f"reasoning markers: {problem}")
 
 
 def _prepare(run: Run, name: str) -> None:
     use = run.uses[name]
+    primitive = use.technique.prepare_for
+    if primitive and not run.engine.declared(primitive, run.model):
+        return
     try:
         prepared = use.technique.prepare(run.model, run.checkpoint, use.params, run.store)
     except (FileNotFoundError, ValueError) as problem:

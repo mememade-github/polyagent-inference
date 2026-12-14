@@ -191,6 +191,9 @@ class Engine(ABC):
     def identify(self, base_url: str) -> str:
         """The release the running engine reports."""
 
+    def prepare_launch_files(self, plan, store) -> None:
+        """Prepare files consumed by the selected engine launch."""
+
     def renders_developer(self) -> bool:
         """Whether this release renders a `developer` message for the models it serves. When it does not, the
         gateway sends that message as `system` and reports it (ARCHITECTURE.md section 7)."""

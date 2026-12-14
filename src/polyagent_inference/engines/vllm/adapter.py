@@ -18,7 +18,7 @@ from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS,
                       constraint_problem, fields_problem, formats_problem, logprobs_lowering, request_lowering,
                       standard_answer, tool_calls_lowering, tool_calls_problem)
 from .families import Family
-from .plugin import PHASE_KEYS, plugin_mounts
+from .plugin import MASK_DIRECTORY_VARIABLE, PHASE_KEYS, plugin_mounts
 from .releases import declared_releases
 
 DECLARATIONS: dict[str, ModuleType] = declared_releases()
@@ -247,6 +247,11 @@ class VLLM(Engine):
 
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive, self._target(wanted.model))
+
+    def prepare_launch_files(self, plan, store) -> None:
+        if MASK_DIRECTORY_VARIABLE in plan.launch.environment and reasons_model(plan.model):
+            reasoning = plan.model.reasoning
+            store.markers(plan.checkpoint, reasoning.open, reasoning.close)
 
     def launch_spec(self, model, container_name, lowerings: Sequence[Lowering],
                     hardware: Mapping[str, object]) -> LaunchSpec:

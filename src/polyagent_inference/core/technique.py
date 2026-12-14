@@ -49,6 +49,7 @@ class Technique(ABC):
     scope: ClassVar[Scope]                        # PROCESS or REQUEST
     policy: ClassVar[Policy] = Policy.ENFORCE     # the policy an entry gets when the profile writes none
     Params: ClassVar[type]
+    prepare_for: ClassVar[type | None] = None     # skip file derivation without this primitive
 
     @abstractmethod
     def requires(self, params) -> frozenset:

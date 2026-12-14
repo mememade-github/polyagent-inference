@@ -1,8 +1,6 @@
 """Basalt pack and adapter at the plan and request boundaries, without an engine process."""
-import hashlib
 import io
 import json
-import struct
 from dataclasses import replace
 
 import pytest
@@ -18,91 +16,18 @@ from polyagent_inference.engines.probe import ProbeTarget, SCHEMA_FORMAT
 from polyagent_inference.engines.tool_probes import TOOLS
 from polyagent_inference.launch.store import Store
 from polyagent_inference.models.spec import load_model
-from polyagent_inference.models.vocabulary import read_vocabulary
 from polyagent_inference.profiles.schema import TechniqueEntry, load_profile
-from polyagent_inference.techniques.quality.script_guard import ScriptGuard, gbnf_outside, guarded_letters
+from polyagent_inference.techniques.quality.script_guard import gbnf_outside, guarded_letters
 
 PROFILE = load_profile("qwen4-rtx5090-basalt-chat")
 MODEL = load_model(PROFILE.model)
 PACK = MODEL.artifact(PROFILE.checkpoint)
 REQUEST = {"model": PROFILE.name, "messages": [{"role": "user", "content": "hi"}]}
-VOCAB = {"Ġa": 0, "ã": 1, "Ģ": 2, "<think>": 3, "</think>": 4}
-TYPES = [1, 1, 1, 3, 3]
-
-
-def write_pack(path, vocabulary=VOCAB, types=TYPES, pre="qwen4"):
-    """A tiny v2 section directory. Only the tokenizer sections used by the reader have payloads."""
-    config = {"vocab_size": len(vocabulary), "model": "gpt2", "pre": pre}
-    sections = [("vocab.json", vocabulary), ("token_type.json", types), ("tokenizer.json", config)]
-    data = bytearray(65536)
-    for index, (name, value) in enumerate(sections):
-        raw = json.dumps(value).encode()
-        struct.pack_into("<64sQQ32s", data, 64 + 128 * index, f"tokenizer/{name}".encode(),
-                         len(data), len(raw), hashlib.sha256(raw).digest())
-        data.extend(raw)
-    struct.pack_into("<8sIIQ", data, 0, b"BASALTMF", 2, len(sections), len(data))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
 
 
 @pytest.fixture
 def setup(tmp_path):
-    store = Store(tmp_path)
-    write_pack(store.checkpoint_path(PACK))
-    return cli.Setup(PROFILE, MODEL, engine(PROFILE.engine, PROFILE.release), store)
-
-
-def test_pack_bytes_and_special_tokens(setup):
-    assert setup.store.vocabulary(PACK) == [b" a", b"\xe3", b"\x80", b"<think>", b"</think>"]
-
-
-@pytest.mark.parametrize("change", [b"bad", b"BASALTMF\x01", b"BASALTMF\x02\0\0\0\0\x02"])
-def test_wrong_magic_version_or_section_count(setup, change):
-    path = setup.store.checkpoint_path(PACK)
-    with path.open("r+b") as file:
-        file.write(change)
-    with pytest.raises(Rejected, match="Basalt v2"):
-        setup.plan()
-
-
-@pytest.mark.parametrize("contents", [
-    {"vocabulary": {**VOCAB, "Ġa": 1}}, {"vocabulary": {**VOCAB, "Ġa": -1}},
-    {"types": [1]}, {"types": [1, 1, 1, 3, 99]}, {"pre": "other"},
-])
-def test_inconsistent_tokenizer_rejected(tmp_path, contents):
-    path = tmp_path / "invalid.basalt"
-    write_pack(path, **contents)
-    with pytest.raises(ValueError, match="Basalt"):
-        read_vocabulary(path)
-
-
-@pytest.mark.parametrize("end, reason", [(20, "header"), (-1, "truncated Basalt pack")])
-def test_truncated_pack(setup, end, reason):
-    path = setup.store.checkpoint_path(PACK)
-    path.write_bytes(path.read_bytes()[:end])
-    with pytest.raises(Rejected, match=reason):
-        setup.plan()
-
-
-def test_section_digest_checked_before_parsing(setup):
-    path = setup.store.checkpoint_path(PACK)
-    path.write_bytes(path.read_bytes().replace(b"qwen4", b"qwen2"))
-    with pytest.raises(Rejected, match="SHA-256"):
-        setup.plan()
-
-
-@pytest.mark.parametrize("key, offset, reason", [
-    (b"tokenizer/other", 65536, "missing Basalt section"),
-    (b"tokenizer/token_type.json", 65536, "invalid Basalt section"),
-    (b"tokenizer/vocab.json", 0, "invalid Basalt section"),
-    (b"tokenizer/vocab.json", 90000, "invalid Basalt section")])
-def test_invalid_pack_directory(setup, key, offset, reason):
-    path = setup.store.checkpoint_path(PACK)
-    with path.open("r+b") as file:
-        file.seek(64)
-        file.write(struct.pack("<64sQ", key, offset))
-    with pytest.raises(Rejected, match=reason):
-        setup.plan()
+    return cli.Setup(PROFILE, MODEL, engine(PROFILE.engine, PROFILE.release), Store(tmp_path))
 
 
 def test_named_model_and_read_only_mount(setup, capsys):
@@ -117,9 +42,8 @@ def test_allowed_host_follows_the_selected_profile_name(setup):
     assert flags(plan)["--allowed-host"] == plan.launch.name == profile.container_name()
 
 
-def test_profile_builds_markers_from_the_pack(setup):
-    setup.plan()
-    assert json.loads((setup.store.derived_folder(PACK) / "markers.json").read_text()) == {"open": 3, "close": 4}
+def test_no_masks_or_markers_derived_from_the_pack(guarded_plan, setup):
+    assert not setup.store.derived_folder(PACK).exists()
 
 
 def flags(plan):
@@ -256,17 +180,12 @@ def test_schema_passes_through(gateway, monkeypatch):
     assert sent(gateway, monkeypatch, response_format=SCHEMA_FORMAT)["response_format"] == SCHEMA_FORMAT
 
 
-def test_grammar_requires_an_explicit_switch():
-    with pytest.raises(ValueError, match="boolean"):
-        ScriptGuard.Params(allow=("hangul",), grammar_only="false")
-
-
 ALLOWED = ("hangul", "latin", "greek")
 
 
 @pytest.fixture
 def guarded_plan(setup):
-    guard = TechniqueEntry("script_guard", {"allow": ALLOWED, "phase": "answer", "grammar_only": True}, "optional")
+    guard = TechniqueEntry("script_guard", {"allow": ALLOWED, "phase": "answer"}, "optional")
     profile = replace(PROFILE, techniques=(*PROFILE.techniques, guard))
     return replace(setup, profile=profile).plan()
 

@@ -270,6 +270,7 @@ def gbnf_outside(ranges) -> str:
 @register
 class ScriptGuard(Technique):
     name = "script_guard"
+    prepare_for = TokenMask
     domain = Domain.QUALITY
     scope = Scope.REQUEST
 
@@ -278,7 +279,6 @@ class ScriptGuard(Technique):
         forbid: tuple[str, ...] = ()
         allow: tuple[str, ...] = ()
         phase: str = "all"
-        grammar_only: bool = False
 
         def __post_init__(self) -> None:
             object.__setattr__(self, "forbid", _lower_case(self.forbid))     # names are read case-insensitively
@@ -287,8 +287,6 @@ class ScriptGuard(Technique):
                 raise ValueError("give exactly one of forbid and allow")
             _check_names("forbid", self.forbid, SCRIPTS)
             _check_names("allow", self.allow, ALLOWABLE)
-            if not isinstance(self.grammar_only, bool):
-                raise ValueError("grammar_only must be a boolean")
             Phase(self.phase)
 
         def mode(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -296,11 +294,9 @@ class ScriptGuard(Technique):
             return (("forbid", self.forbid),) if self.forbid else (("allow", self.allow),)
 
     def requires(self, params) -> frozenset:
-        return frozenset()                    # it needs only the vocabulary
+        return frozenset()
 
     def prepare(self, model, checkpoint, params, store):
-        if params.grammar_only:
-            return {}
         letters = guarded_letters(params.forbid, params.allow)
 
         def build():
@@ -313,14 +309,14 @@ class ScriptGuard(Technique):
         return {"mask": mask}
 
     def realizations(self, model, params, prepared):
-        """The grammar takes the format slot. Keep it opt-in for allow lists."""
+        """Prefer a mask. On engines without masks both modes use the format slot."""
         phase = Phase(params.phase)
         count = OutputCheck("script_count", params.mode())
         options = []
-        if not params.grammar_only:
+        if "mask" in prepared:
             mask = TokenMask((prepared["mask"],), phase)
             options.append(Realization("token_mask", (mask, count), Guarantee.HARD))
-        if params.grammar_only or params.forbid:
+        if not options or params.forbid:
             letters = guarded_letters(params.forbid, params.allow)
             grammar = Constraint("grammar", gbnf_outside(letters.banned), phase, "gbnf")
             options.append(Realization("grammar", (grammar, count), Guarantee.HARD))

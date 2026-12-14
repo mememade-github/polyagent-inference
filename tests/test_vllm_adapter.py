@@ -351,6 +351,11 @@ def test_the_byte_path_probe_needs_the_permitted_letter_with_the_tail_rule(tmp_p
     assert probes.token_mask_byte_path(target).passed is passed
 
 
+def test_no_markers_without_the_plugin(tmp_path):
+    plan(tmp_path, {"use": "reasoning_policy", "params": {"budget": 32}})
+    assert not (tmp_path / "home" / "derived" / "Tiny-Thinker" / "markers.json").exists()
+
+
 def test_markers_are_written_for_the_plugin(tmp_path):
     plan(tmp_path, {"use": "script_guard", "params": {"forbid": ["Han"], "phase": "answer"}})
     markers = tmp_path / "home" / "derived" / "Tiny-Thinker" / "markers.json"
