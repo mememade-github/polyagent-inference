@@ -68,6 +68,16 @@ def test_the_warmup_adds_its_requests_to_the_levels(server, engine_streams, caps
     assert len(engine_streams) == 2 + 2 + 2
 
 
+def test_warmup_failure_fails_the_command_but_leaves_the_measured_level_eligible(monkeypatch, tmp_path):
+    streams = iter((b"", ENGINE_STREAM))
+    monkeypatch.setattr(load, "open_stream", lambda url, body: io.BytesIO(next(streams)))
+    out = tmp_path / "result.json"
+    status = cli.main(["measure", "example-chat", "--url", "http://gateway.invalid", "--model", "m",
+                       "--requests", "1", "--slo-ttft-p99", "60", "--out", str(out)])
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert (status, report["warmup"]["errors"], report["slo"]["best_concurrency"]) == (cli.FAILURE, 1, 1)
+
+
 def test_no_warmup_sends_only_the_levels(server, engine_streams, capsys):
     assert (measured(server, capsys, "--no-warmup")["warmup"], len(engine_streams)) == (None, 2)
 

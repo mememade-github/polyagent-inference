@@ -192,3 +192,21 @@ class Objective:
         best = max(meeting, key=lambda level: level["output_tokens_per_second"], default=None)
         return {"ttft_p99_seconds": self.ttft_p99, "tpot_p99_seconds": self.tpot_p99,
                 "best_concurrency": best["concurrency"] if best else None}
+
+
+@dataclass(frozen=True)
+class Sweep:
+    """Warmup errors count towards failure. Only measured levels compete for the objective."""
+
+    warmup: dict | None
+    levels: list[dict]
+
+    def failed(self) -> bool:
+        return any(level["errors"] for level in self.levels) or bool(self.warmup and self.warmup["errors"])
+
+    def report(self, objective: Objective) -> dict:
+        levels = [dict(level) for level in self.levels]
+        document = {"warmup": self.warmup, "levels": levels}
+        if objective.ttft_p99 is not None or objective.tpot_p99 is not None:
+            document["slo"] = objective.judge(levels)
+        return document

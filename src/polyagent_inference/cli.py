@@ -26,8 +26,8 @@ from .engines.probe import ProbeTarget
 from .launch import docker
 from .launch.helper import NAME_PREFIX, Helper, Publication
 from .launch.store import Store, default_root
-from .measure.choice import Asking, compare, load_questions, load_records, summary
-from .measure.load import GeneratedImages, Load, Objective, load_prompts
+from .measure.choice import Asking, load_questions, load_records, summary
+from .measure.load import GeneratedImages, Load, Objective, Sweep, load_prompts
 from .measure.options import EVALUATE, MEASURE, Option, add_options, forwarded
 from .measure.target import first_model, request_extra
 from .models.spec import ModelArtifact, ModelSpec, load_model
@@ -275,21 +275,19 @@ def measure(arguments: argparse.Namespace) -> int:
     profile = load_profile(arguments.profile)
     _check_image_levels(profile, arguments)
     if arguments.via_network:
-        return _in_network(arguments, "measure", MEASURE, (arguments.prompts,), (arguments.out,))
-    if arguments.requests < max(arguments.concurrency):
-        raise ValueError(f"--requests {arguments.requests} is fewer than concurrency {max(arguments.concurrency)}")
-    load = _load(arguments)
+        return _in_network(arguments, MEASURE, (arguments.prompts,))
     highest = max(arguments.concurrency)
+    if arguments.requests < highest:
+        raise ValueError(f"--requests {arguments.requests} is fewer than concurrency {highest}")
+    load = _load(arguments)
     warmup = None if arguments.no_warmup else load.level(highest, highest)
-    levels = [load.level(concurrency, arguments.requests) for concurrency in arguments.concurrency]
+    sweep = Sweep(warmup, [load.level(level, arguments.requests) for level in arguments.concurrency])
+    objective = Objective(arguments.slo_ttft_p99, arguments.slo_tpot_p99)
     document = {"profile": profile.name, "url": load.base_url, "model": load.model, "max_tokens": load.max_tokens,
                 "without": arguments.without, "extra": arguments.extra,
-                "image": arguments.image and str(arguments.image), "warmup": warmup, "levels": levels}
-    if arguments.slo_ttft_p99 is not None or arguments.slo_tpot_p99 is not None:
-        document["slo"] = Objective(arguments.slo_ttft_p99, arguments.slo_tpot_p99).judge(levels)
+                "image": arguments.image and str(arguments.image), **sweep.report(objective)}
     _show(document, arguments.out)
-    failed = any(level["errors"] for level in levels) or bool(warmup and warmup["errors"])
-    return FAILURE if failed else SUCCESS
+    return FAILURE if sweep.failed() else SUCCESS
 
 
 def _load(arguments: argparse.Namespace) -> Load:
@@ -313,24 +311,25 @@ def evaluate(arguments: argparse.Namespace) -> int:
     """Multiple-choice accuracy; with --against, the paired comparison with an earlier run."""
     profile = load_profile(arguments.profile)
     if arguments.via_network:
-        return _in_network(arguments, "evaluate", EVALUATE, (arguments.questions, arguments.against),
-                           (arguments.out,))
+        return _in_network(arguments, EVALUATE, (arguments.questions, arguments.against))
     questions = load_questions(arguments.questions)          # both files are checked before anything is sent
     previous = load_records(arguments.against) if arguments.against else None
-    base_url = arguments.url.rstrip("/")
-    temperature = None if arguments.no_temperature else arguments.temperature
-    asking = Asking(base_url, arguments.model or first_model(base_url), temperature, arguments.max_tokens,
-                    request_extra(arguments.extra, arguments.without))
+    asking = _asking(arguments)
     started = time.perf_counter()
     graded = asking.all(questions, arguments.concurrency)
-    document = {"profile": profile.name, "url": base_url, "model": asking.model, "without": arguments.without,
-                "wall_seconds": time.perf_counter() - started, **summary(graded)}
-    if previous is not None:
-        document["against"] = compare(previous, graded)
+    document = {"profile": profile.name, "url": asking.base_url, "model": asking.model, "without": arguments.without,
+                "wall_seconds": time.perf_counter() - started, **summary(graded, previous)}
     if arguments.out:
         arguments.out.write_text("".join(json.dumps(entry.record()) + "\n" for entry in graded), encoding="utf-8")
     _show(document, None)
     return FAILURE if document["errors"] else SUCCESS
+
+
+def _asking(arguments: argparse.Namespace) -> Asking:
+    base_url = arguments.url.rstrip("/")
+    temperature = None if arguments.no_temperature else arguments.temperature
+    return Asking(base_url, arguments.model or first_model(base_url), temperature, arguments.max_tokens,
+                  request_extra(arguments.extra, arguments.without))
 
 
 def _show(document: dict, out: Path | None) -> None:
@@ -340,24 +339,24 @@ def _show(document: dict, out: Path | None) -> None:
         out.write_text(text + "\n", encoding="utf-8")
 
 
-def _in_network(arguments: argparse.Namespace, name: str, options: Sequence[Option], inputs, outputs) -> int:
-    """The same command in a helper on the engine's network, which sees only the files the command names. A missing
-    input file or output folder is an error here, before Docker would create an empty one in its place."""
-    missing = [path for path in (*inputs, *(out.parent for out in outputs if out)) if path and not path.exists()]
+def _in_network(arguments: argparse.Namespace, options: Sequence[Option], inputs: Sequence[Path | None]) -> int:
+    helper = _file_helper(arguments, inputs)
+    name = arguments.command
+    command = [name, _profile_reference(arguments), *forwarded(arguments, options)]
+    return helper.run(name, command)
+
+
+def _file_helper(arguments: argparse.Namespace, inputs: Sequence[Path | None]) -> Helper:
+    """Check paths before Docker can create them. Only the output folder is writable."""
+    folder = arguments.out and arguments.out.parent
+    missing = [path for path in (*inputs, folder) if path and not path.exists()]
     if missing:
         raise FileNotFoundError(f"not found: {', '.join(str(path) for path in missing)}")
-    command = [name, _profile_reference(arguments), *forwarded(arguments, options)]
-    return _file_helper(arguments, inputs, outputs).run(name, command)
-
-
-def _file_helper(arguments: argparse.Namespace, inputs: Sequence[Path | None],
-                 outputs: Sequence[Path | None]) -> Helper:
-    """Each input file and a profile file mounted read-only, the output's folder read-write; nothing else."""
     profile = Path(arguments.profile)
     readable = [str(path.resolve()) for path in (*inputs, profile if profile.is_file() else None) if path]
-    writable = [str(path.resolve().parent) for path in outputs if path]
+    writable = (str(arguments.out.resolve().parent),) if arguments.out else ()
     image = arguments.helper_image or load_profile(arguments.profile).image
-    return Helper(arguments.via_network, image, tuple(dict.fromkeys(writable)), tuple(dict.fromkeys(readable)))
+    return Helper(arguments.via_network, image, writable, tuple(dict.fromkeys(readable)))
 
 
 def _helper(arguments: argparse.Namespace, network: str) -> Helper:

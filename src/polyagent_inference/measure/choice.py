@@ -144,16 +144,19 @@ def _show_error(entry: Graded) -> None:
         print(f"question {entry.question} failed: {entry.error}", file=sys.stderr)
 
 
-def summary(graded: list[Graded]) -> dict:
+def summary(graded: list[Graded], previous: dict[str, bool] | None = None) -> dict:
     answered = [entry for entry in graded if entry.error is None]
     correct = sum(entry.correct for entry in graded)
-    return {
+    report = {
         "questions": len(graded), "correct": correct, "accuracy": correct / len(graded) if graded else None,
         "unparseable": sum(1 for entry in answered if entry.chosen is None),
         "finished_at_length": sum(1 for entry in answered if entry.finish_reason == LENGTH_LIMIT),
         "errors": len(graded) - len(answered),
         "mean_output_tokens": mean([entry.output_tokens for entry in answered if entry.output_tokens is not None]),
     }
+    if previous is not None:
+        report["against"] = compare(previous, graded)
+    return report
 
 
 def load_records(path: Path) -> dict[str, bool]:
