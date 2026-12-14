@@ -132,3 +132,7 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-14] ingest | Engine extension points and alternatives
 
 - Compared [serving and routing designs](operations/extension-options.md) against versioned source. Added untested [deployment options](models/qwen4-35b-a3b.md) and [script checks](techniques/script-guard.md).
+
+## [2026-12-14] ingest | Network helper directories
+
+- Added the [fresh store runs](operations/measurement.md#runs-cited-by-the-wiki) and [ownership requirements](operations/launch.md#results) for the store and its models directory.

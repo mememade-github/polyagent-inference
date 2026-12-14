@@ -258,13 +258,24 @@ def serve_in_network(tmp_path, *extra):
                      "--via-network", "internal", "--helper-image", "example/python", *extra])
 
 
-def test_prepare_the_store_before_docker_can_create_it_as_root(tmp_path, monkeypatch):
+@pytest.mark.parametrize("folder", [None, "separate-models"])
+def test_helper_paths_exist_before_docker_can_create_them_as_root(tmp_path, monkeypatch, folder):
     home = tmp_path / "new-store"
+    models = home / "models"
+    options = []
+    if folder:
+        models = tmp_path / folder
+        options = ["--models-dir", str(models)]
     observed = []
-    monkeypatch.setattr(cli.Helper, "run", lambda *args: observed.append(home.is_dir()) or 0)
-    cli.main(["--home", str(home), "--models-dir", str(tmp_path), "serve", "qwen4-rtx5090-basalt-chat",
+
+    def run(helper, role, command):
+        observed.append((home.is_dir(), models.is_dir(), str(models) in helper.readable))
+        return 0
+
+    monkeypatch.setattr(cli.Helper, "run", run)
+    cli.main(["--home", str(home), *options, "serve", "qwen4-rtx5090-basalt-chat",
               "--engine-url", "http://engine:8080", "--via-network", "internal"])
-    assert observed == [True]
+    assert observed == [(True, True, True)]
 
 
 def test_an_invalid_store_path_prevents_engine_start(tmp_path, docker_calls, helper_runs):

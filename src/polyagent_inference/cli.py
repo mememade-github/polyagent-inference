@@ -125,7 +125,7 @@ def up(arguments: argparse.Namespace) -> int:
     placement = placement_of(arguments)
     if arguments.check_in_network and not placement.network:
         raise ValueError("--check-in-network needs --network")
-    helper = _helper(arguments, placement.network) if arguments.check_in_network else None
+    helper = _prepare_store_helper(arguments, placement.network) if arguments.check_in_network else None
     _place_checkpoint(setup, placement)
     docker.create(launch, placement)
     try:
@@ -245,7 +245,7 @@ def _serve_in_network(arguments: argparse.Namespace) -> int:
     """The gateway in a helper on the engine's network. Without --publish-network it is reachable only there."""
     command = [*_store_options(arguments), "serve", _profile_reference(arguments), "--engine-url", arguments.engine_url,
                "--host", ALL_INTERFACES, "--port", str(arguments.port)]
-    helper = _helper(arguments, arguments.via_network)
+    helper = _prepare_store_helper(arguments, arguments.via_network)
     if arguments.publish_network:
         print(f"gateway: http://{DEFAULT_HOST}:{arguments.port} on this host", file=sys.stderr, flush=True)
         return helper.run_published("serve", command, Publication(arguments.publish_network, arguments.port))
@@ -258,7 +258,7 @@ def probe(arguments: argparse.Namespace) -> int:
     if arguments.via_network:
         command = [*_store_options(arguments), "probe", _profile_reference(arguments), "--engine-url",
                    arguments.engine_url]
-        return _helper(arguments, arguments.via_network).run("probe", command)
+        return _prepare_store_helper(arguments, arguments.via_network).run("probe", command)
     setup = load_setup(arguments)
     target = setup.probe_target(arguments.engine_url)
     chosen = probes_with_images if target.images else probes_for
@@ -358,16 +358,16 @@ def _file_helper(arguments: argparse.Namespace, inputs: Sequence[Path | None]) -
     return Helper(arguments.via_network, image, writable, tuple(dict.fromkeys(readable)))
 
 
-def _helper(arguments: argparse.Namespace, network: str) -> Helper:
-    """A container on the engine's network that sees the store, the models, the profile and the model data at their
-    host paths."""
+def _prepare_store_helper(arguments: argparse.Namespace, network: str) -> Helper:
+    """Create the store directories as the caller before Docker binds them into the helper."""
     store = Store(arguments.home, arguments.models_dir)
     profile = Path(arguments.profile).resolve()
     readable = (str(store.models_dir), *([str(profile.parent)] if profile.is_file() else []),
                 *(str(folder.resolve()) for folder in _model_data_dirs(arguments)))
     image = arguments.helper_image or load_profile(arguments.profile).image
-    # A grammar-only plan may leave the store absent. Docker would create the bind source as root.
+    # Even a read-only bind can leave a missing host directory owned by root and block a later fetch.
     store.root.mkdir(parents=True, exist_ok=True)
+    store.models_dir.mkdir(parents=True, exist_ok=True)
     return Helper(network, image, (str(store.root.resolve()),), readable)
 
 
