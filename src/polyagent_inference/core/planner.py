@@ -19,6 +19,30 @@ class Unusable(Exception):
 
 
 @dataclass
+class RequestOptions:
+    """The ordered candidates of one technique and the outcome of their launch claims."""
+
+    candidates: list[Candidate]
+    failures: list[str]
+    kept: list[Candidate] = field(default_factory=list)
+
+    def claim_first(self, settings: LaunchSettings) -> None:
+        if self.candidates:
+            self._claim(self.candidates[0], settings)
+
+    def claim_fallbacks(self, settings: LaunchSettings) -> None:
+        for candidate in self.candidates[1:]:
+            self._claim(candidate, settings)
+
+    def _claim(self, candidate: Candidate, settings: LaunchSettings) -> None:
+        clash = settings.claim(candidate.settings())
+        if clash:
+            self.failures.append(f"{candidate.realization.name}: {clash}")
+            return
+        self.kept.append(candidate)
+
+
+@dataclass
 class Run:
     """The working state of one planning run."""
 
@@ -36,8 +60,7 @@ class Run:
     process_lowerings: list[Lowering] = field(default_factory=list)
     process: list[Candidate] = field(default_factory=list)
     uses: dict[str, Use] = field(default_factory=dict)
-    menu: dict[str, list[Candidate]] = field(default_factory=dict)
-    tried: dict[str, list[str]] = field(default_factory=dict)
+    requests: dict[str, RequestOptions] = field(default_factory=dict)
     fields: dict[str, object] = field(default_factory=dict)
     image_input: ImageInput | None = None
 
@@ -48,14 +71,16 @@ class Run:
     def reject_technique(self, name: str, tried: list[str]) -> None:
         self.reasons.append(f"{name}: no usable realization ({' | '.join(tried) or 'none offered'})")
 
+    def record_request_failures(self, name: str, options: RequestOptions) -> None:
+        self.drops.extend(f"{name} {reason}" for reason in options.failures)
+        if not options.kept:
+            self.reject_technique(name, options.failures)
+
     def uses_of(self, scope: Scope) -> list[tuple[str, Use]]:
         return [(name, use) for name, use in self.uses.items() if use.technique.scope is scope]
 
     def usable_fields(self) -> list[str]:
         return [name for name, accepted in self.fields.items() if isinstance(accepted, list)]
-
-    def menu_entries(self) -> list[tuple[str, Candidate]]:
-        return [(name, candidate) for name, options in self.menu.items() for candidate in options]
 
 
 class Planner:
@@ -282,8 +307,7 @@ def _adopt_process(run: Run, name: str, candidate: Candidate) -> None:
 def collect_request_candidates(run: Run) -> None:
     for name, use in run.uses_of(Scope.REQUEST):
         outcomes = _outcomes(run, name, use, _request_candidate)
-        run.menu[name] = _usable(outcomes)
-        run.tried[name] = _failures(outcomes)
+        run.requests[name] = RequestOptions(_usable(outcomes), _failures(outcomes))
 
 
 def _request_candidate(run: Run, name: str, realization: Realization) -> Candidate:
@@ -335,48 +359,40 @@ def _as_lowering(capability: Capability) -> Lowering:
 # Step 9. Launch settings: first candidates, then caller fields, then the other candidates.
 
 def claim_launch_settings(run: Run) -> None:
-    fallbacks = {name: options[1:] for name, options in run.menu.items()}
-    run.menu = {name: [candidate for candidate in options[:1] if _claims(run, name, candidate)]
-                for name, options in run.menu.items()}
+    for options in run.requests.values():
+        options.claim_first(run.settings)
     for name in run.usable_fields():
-        kept = [capability for capability in run.fields[name] if _field_claims(run, name, capability)]
-        run.fields[name] = kept or Unsupported(name, (run.drops[-1],))
-    for name, options in fallbacks.items():
-        run.menu[name] += [candidate for candidate in options if _claims(run, name, candidate)]
+        _claim_field(run, name)
+    for options in run.requests.values():
+        options.claim_fallbacks(run.settings)
 
 
-def _claims(run: Run, name: str, candidate: Candidate) -> bool:
-    clash = run.settings.claim(candidate.settings())
-    if clash:
-        run.tried[name].append(f"{candidate.realization.name}: {clash}")
-    return clash is None
-
-
-def _field_claims(run: Run, name: str, capability: Capability) -> bool:
-    clash = run.settings.claim(capability.settings)
-    if clash:
-        run.drops.append(f"field {name} via {capability.label()}: {clash}")
-    return clash is None
+def _claim_field(run: Run, name: str) -> None:
+    claims = [(capability, run.settings.claim(capability.settings)) for capability in run.fields[name]]
+    kept = [capability for capability, clash in claims if clash is None]
+    conflicts = [f"field {name} via {capability.label()}: {clash}" for capability, clash in claims if clash]
+    run.drops.extend(conflicts)
+    run.fields[name] = kept or Unsupported(name, (conflicts[-1],))
 
 
 def reject_empty_menus(run: Run) -> None:
-    for name, tried in run.tried.items():
-        run.drops.extend(f"{name} {reason}" for reason in tried)
-    for name in [name for name, options in run.menu.items() if not options]:
-        run.reject_technique(name, run.tried[name])
+    for name, options in run.requests.items():
+        run.record_request_failures(name, options)
 
 
 # Step 11. Launch spec.
 
 def finish(run: Run) -> Plan:
     usable_fields = {name: tuple(run.fields[name]) for name in run.usable_fields()}
+    menu = {name: tuple(options.kept) for name, options in run.requests.items()}
     lowerings = [*run.process_lowerings]
-    lowerings += [lowering for _, candidate in run.menu_entries() for lowering in candidate.lowerings]
+    for choices in menu.values():
+        lowerings.extend(lowering for candidate in choices for lowering in candidate.lowerings)
     lowerings += [_as_lowering(capability) for accepted in usable_fields.values() for capability in accepted]
     return Plan(
         profile=run.profile, model=run.model, checkpoint=run.checkpoint, launch=_launch_spec(run, lowerings),
         settings=run.settings.as_dict(),
-        process=tuple(run.process), menu={name: tuple(options) for name, options in run.menu.items()},
+        process=tuple(run.process), menu=menu,
         uses=run.uses, caller_fields={**run.fields, **usable_fields},
         drops=tuple(run.drops), notes=tuple(run.notes), image_input=run.image_input,
     )

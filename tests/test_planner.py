@@ -59,6 +59,19 @@ def test_caller_field_mechanism_dropped_by_a_first_candidate_is_reported():
     assert "field response_format via json: launch setting conflict: mode is fixed to 'b', needs 'a'" in plan.drops
 
 
+def test_first_choice_conflict_preserves_the_fallback_and_its_reason():
+    competing = technique("competing", [Realization("regex", (regex(),), HARD),
+                                        Realization("mask", (mask(),), HARD)])
+    regex_a = constraint_capability("regex", "regex", {"mode": "a"})
+    plan = plan_of(FakeEngine([GRAMMAR_NEEDS_B, regex_a]), FIRST_GUARD, competing,
+                   entries=[{"use": "guard"}, {"use": "competing"}])
+    menu = {name: [choice.realization.name for choice in choices] for name, choices in plan.menu.items()}
+    assert (menu, plan.drops) == (
+        {"guard": ["grammar"], "competing": ["mask"]},
+        ("competing regex: launch setting conflict: mode is fixed to 'b', needs 'a'",),
+    )
+
+
 # A technique with no usable realization lists every realization tried.
 
 def test_technique_without_usable_realization_lists_each_reason():
