@@ -119,4 +119,8 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 
 ## [2026-12-14] ingest | Dedicated Basalt text profile
 
-- Recorded [the comparison with dedicated vLLM](engines/basalt.md#choosing-between-dedicated-text-profiles), [slot selection after long requests](engines/basalt.md), [run records](operations/measurement.md) and [launch requirements](operations/launch.md). Updated [guard selection](techniques/script-guard.md), [drafting](techniques/speculative-decoding.md), [formatted tool turns](api/chat-completions.md), the model and the [index](index.md).
+- Recorded [slot selection after long requests](engines/basalt.md), [run records](operations/measurement.md) and [launch requirements](operations/launch.md). Updated [guard selection](techniques/script-guard.md), [drafting](techniques/speculative-decoding.md), [formatted tool turns](api/chat-completions.md), the model and the [index](index.md).
+
+## [2026-12-14] ingest | Basalt and dedicated vLLM operating points
+
+- Added the [profile comparison](engines/basalt.md#choosing-between-dedicated-text-profiles) and recorded the [local guard policy check](operations/measurement.md#runs-cited-by-the-wiki).
