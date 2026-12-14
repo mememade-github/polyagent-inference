@@ -307,6 +307,15 @@ def test_stream_reports_json_for_fragmented_answers_only(gateway, parts, finish,
     assert json_results(json.loads(chunks[-2].removeprefix(b"data: "))) == expected
 
 
+def test_tool_branch_checks_all_text_without_parsing_it_as_json(gateway, monkeypatch):
+    parts = [{"content": "中"}, {"tool_calls": [{"function": {"arguments": "丂"}}]}, {"content": "ヅ"}]
+    wire = io.BytesIO(b"".join(map(event, parts)) + event({}, "tool_calls") + b"data: [DONE]\n\n")
+    monkeypatch.setattr("polyagent_inference.api.chat.open_stream", lambda *args: wire)
+    chunks = list(gateway.stream({**COMBINED, "stream": True}).body)
+    report = json.loads(chunks[-2].removeprefix(b"data: "))["polyagent"]
+    assert report["checks"] == [{"check": "script_count", "count": 3}]
+
+
 def test_without_a_gpu_budget_the_engine_chooses_its_reserve(setup):
     profile = replace(PROFILE, hardware={"gpus": 1})
     assert "--vram-reserve-mib" not in flags(replace(setup, profile=profile).plan())

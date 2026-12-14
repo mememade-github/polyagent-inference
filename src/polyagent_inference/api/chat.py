@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+from collections import defaultdict
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from http.client import HTTPException
@@ -108,33 +109,41 @@ class Prepared:
         return {"X-Polyagent-Applied": "; ".join(marks)}
 
 
-def checked_text(part: Mapping[str, object]) -> str:
-    """What the output checks read in a message or a delta: the content and the arguments of every tool call, which
-    the engine generates under the same token mask."""
-    calls = part.get("tool_calls") or ()
-    arguments = [(call.get("function") or {}).get("arguments") or "" for call in calls]
-    return "".join([part.get("content") or "", *arguments])
-
-
-@dataclass
 class Output:
-    """One choice's answer as the report reads it: its text, and what the output checks read (`checked_text`)."""
+    """Text and tool arguments from one choice, in generation order."""
 
-    content: str | None = ""    # a tool call takes the place of a formatted answer
-    checked: str = ""
+    def __init__(self):
+        self._parts: list[str] = []
+        self._has_tool_calls = False
 
     def add(self, part: Mapping[str, object]) -> None:
-        self.checked += checked_text(part)
-        if part.get("tool_calls"):
-            self.content = None
-        if self.content is not None:
-            self.content += part.get("content") or ""
+        self._parts.append(part.get("content") or "")
+        calls = part.get("tool_calls")
+        if calls:
+            self._has_tool_calls = True
+            self._parts.extend((call.get("function") or {}).get("arguments") or "" for call in calls)
+
+    def checks(self, prepared: Prepared) -> list[dict]:
+        text = "".join(self._parts)
+        checks = [OUTPUT_CHECKS[check.op](dict(check.params), text) for check in prepared.resolution.gateway]
+        if prepared.wants_json and not self._has_tool_calls:
+            checks.append(json_check(text))
+        return checks
 
 
-def collect(outputs: dict[int, Output], choices: Iterable[Mapping[str, object]], part: str) -> None:
-    """Add each choice's `message` or `delta` to the output of its index."""
-    for choice in choices:
-        outputs.setdefault(choice.get("index", 0), Output()).add(choice.get(part) or {})
+class ChoiceOutputs:
+    def __init__(self):
+        self._by_index: dict[int, Output] = defaultdict(Output)
+
+    def collect(self, choices: Iterable[Mapping[str, object]], part: str) -> None:
+        for choice in choices:
+            self._by_index[choice.get("index", 0)].add(choice.get(part) or {})
+
+    def checks(self, prepared: Prepared) -> list[dict]:
+        if len(self._by_index) <= 1:
+            return next(iter(self._by_index.values()), Output()).checks(prepared)
+        return [{**check, "index": index} for index, output in sorted(self._by_index.items())
+                for check in output.checks(prepared)]
 
 
 def json_check(content: str) -> dict:
@@ -175,8 +184,8 @@ class ChatService:
     def _answer(self, prepared: Prepared, raw: dict) -> Reply:
         payload = self.engine.read_response(raw)
         payload["model"] = self.name()
-        outputs: dict[int, Output] = {}
-        collect(outputs, payload["choices"], "message")
+        outputs = ChoiceOutputs()
+        outputs.collect(payload["choices"], "message")
         payload["polyagent"] = self._report(prepared, outputs)
         return Reply(OK_STATUS, prepared.header(), payload)
 
@@ -231,42 +240,30 @@ class ChatService:
                 "reason": f"{self.engine.name} {self.engine.release} does not render the developer role"}
         return replace(request, messages=messages), (note,)
 
-    def _report(self, prepared: Prepared, outputs: dict[int, Output]) -> dict:
-        """The checks run on every choice; with several choices each result names its choice's `index`."""
+    def _report(self, prepared: Prepared, outputs: ChoiceOutputs) -> dict:
         resolution = prepared.resolution
-        answers = sorted((outputs or {0: Output()}).items())
-        several = len(answers) > 1
-        checks = [{**check, "index": index} if several else check
-                  for index, output in answers for check in self._checks(prepared, output)]
         return {
             "profile": self.name(),
             "engine": {"name": self.engine.name, "release": self.engine.release},
             "applied": resolution.applied,
             "caller": [*resolution.caller, *prepared.caller_notes],
             "sampling": resolution.sampling,
-            "checks": checks,
+            "checks": outputs.checks(prepared),
         }
-
-    @staticmethod
-    def _checks(prepared: Prepared, output: Output) -> list[dict]:
-        checks = [OUTPUT_CHECKS[check.op](dict(check.params), output.checked) for check in prepared.resolution.gateway]
-        if prepared.wants_json and output.content is not None:
-            checks.append(json_check(output.content))
-        return checks
 
     def _events(self, response, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
         """Relay deltas per choice and release the engine response before telling the caller the stream ended."""
         stream = EventStream(response)
-        outputs: dict[int, Output] = {}
+        outputs = ChoiceOutputs()
         last: dict = {}
         with held:
             for chunk in stream:
                 last = self._standard_chunk(chunk)
-                collect(outputs, last.get("choices", ()), "delta")
+                outputs.collect(last.get("choices", ()), "delta")
                 yield _event(last)
         yield from self._ending(stream.ending, prepared, outputs, last)
 
-    def _ending(self, ending: Ending, prepared: Prepared, outputs: dict[int, Output], last: dict) -> Iterator[bytes]:
+    def _ending(self, ending: Ending, prepared: Prepared, outputs: ChoiceOutputs, last: dict) -> Iterator[bytes]:
         """A complete stream gets a final chunk with the report, then `[DONE]`. An engine error event is passed on as
         it came; any other early end gets one error event of the gateway's. Neither is followed by `[DONE]`."""
         if ending.error is not None:
