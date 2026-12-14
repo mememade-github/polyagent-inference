@@ -59,6 +59,19 @@ class Setup:
             raise ValueError(f"checkpoint {self.profile.checkpoint!r} is not a variant of {self.model.name}")
         return artifact
 
+    def probe_target(self, base_url: str) -> ProbeTarget:
+        artifact = self.checkpoint()
+        serving = self.profile.serving
+        return ProbeTarget(
+            base_url=base_url.rstrip("/"), release=self.profile.release,
+            context_tokens=serving["context_tokens"], parallel=serving["parallel"],
+            checkpoint="/".join(part for part in (artifact.folder(), artifact.file) if part),
+            mask_folder=str(self.store.derived_folder(artifact)),
+            vocabulary=str(self.store.checkpoint_path(artifact)),
+            images=self.profile.image_input(),
+            techniques=frozenset(entry.use for entry in self.profile.techniques),
+        )
+
     def plan(self) -> Plan:
         catalogue = Catalogue(registry(), FIELDS, tuple(OUTPUT_CHECKS))
         return Planner(self.engine, self.store, catalogue).plan(self.profile, self.model)
@@ -248,14 +261,8 @@ def probe(arguments: argparse.Namespace) -> int:
                    arguments.engine_url]
         return _helper(arguments, arguments.via_network).run("probe", command)
     setup = load_setup(arguments)
-    serving, artifact = setup.profile.serving, setup.checkpoint()
-    checkpoint = "/".join(part for part in (artifact.folder(), artifact.file) if part)
-    images = setup.profile.image_input()
-    target = ProbeTarget(arguments.engine_url.rstrip("/"), setup.profile.release, serving["context_tokens"],
-                         serving["parallel"], checkpoint, str(setup.store.derived_folder(artifact)),
-                         str(setup.store.checkpoint_path(artifact)), images,
-                         frozenset(entry.use for entry in setup.profile.techniques))
-    chosen = probes_with_images if images else probes_for
+    target = setup.probe_target(arguments.engine_url)
+    chosen = probes_with_images if target.images else probes_for
     results = [check(target) for check in chosen(setup.profile.engine).values()]
     print("\n".join(result.line() for result in results))
     return SUCCESS if all(result.passed for result in results) else FAILURE

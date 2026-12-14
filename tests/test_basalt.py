@@ -233,12 +233,18 @@ def test_grammar_probe_needs_a_control_and_permitted_output(setup, monkeypatch, 
     assert result == (cli.SUCCESS if passes else cli.FAILURE)
 
 
-@pytest.mark.parametrize("message", ["start the server with --gbnf-grammar on", "bad model"])
-def test_disabled_guard_probe_checks_the_refusal_reason(monkeypatch, message):
-    target = ProbeTarget("", PROFILE.release, 32768, 40, "", "")
+@pytest.mark.parametrize("message, expected", [
+    ("start the server with --gbnf-grammar on", cli.SUCCESS), ("bad model", cli.FAILURE)])
+def test_disabled_guard_probe_checks_the_refusal_reason(setup, monkeypatch, message, expected):
+    name = "constraint_script_grammar"
+    profile = replace(PROFILE, techniques=tuple(entry for entry in PROFILE.techniques if entry.use != "script_guard"))
+    monkeypatch.setattr(cli, "load_setup", lambda args: replace(setup, profile=profile))
+    monkeypatch.setattr(cli, "probes_for", lambda engine: {name: probes(engine)[name]})
     monkeypatch.setattr("polyagent_inference.engines.basalt.probes.request_json",
                         lambda *args, **kwargs: (400, {"error": {"message": message}}))
-    assert probes("basalt")["constraint_script_grammar"](target).passed is (message != "bad model")
+    monkeypatch.setattr("polyagent_inference.engines.basalt.probes.post_json",
+                        lambda *args, **kwargs: pytest.fail("no active grammar in this profile"))
+    assert cli.main(["probe", PROFILE.name, "--engine-url", "http://engine"]) == expected
 
 
 @pytest.mark.parametrize("calls", [True, False])

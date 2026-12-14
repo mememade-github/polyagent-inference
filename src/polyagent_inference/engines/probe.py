@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Callable
 
 from ..core.primitives import ImageInput
+from ..core.technique import Technique
 from ..http import OK_STATUS, request_json
 from ..techniques.quality.script_guard import count_in, gbnf_outside, guarded_letters
 
@@ -37,6 +38,9 @@ class ProbeTarget:
     vocabulary: str = ""       # host path the checkpoint's vocabulary is read from, for probes that derive a mask
     images: ImageInput | None = None    # the profile's image input; None: a text-only launch
     techniques: frozenset[str] = frozenset()
+
+    def uses(self, technique: type[Technique]) -> bool:
+        return technique.name in self.techniques
 
 
 @dataclass(frozen=True)

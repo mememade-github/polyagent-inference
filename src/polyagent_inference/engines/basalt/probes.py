@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ...http import request_json
-from ...techniques.quality.script_guard import count_in, gbnf_outside, guarded_letters
+from ...techniques.quality.script_guard import ScriptGuard, count_in, gbnf_outside, guarded_letters
 from ..output_probes import OutputProbes
 from ..probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeResult, ProbeTarget, get_json, guarded,
                      matches_schema, post_json, refused_for)
@@ -65,10 +65,10 @@ def constraint_json_schema(target: ProbeTarget) -> ProbeResult:
 def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
     # Each letter spans several tokens in the pinned pack, including the permitted jamo.
     letters = guarded_letters(allow=("hangul", "latin", "greek"))
-    prompt = "Copy exactly once, with no other text or punctuation: ヅㄱ丂"
     fields = {"grammar": gbnf_outside(letters.banned)}
-    if "script_guard" not in target.techniques:
+    if not target.uses(ScriptGuard):
         return _grammar_disabled(target, fields)
+    prompt = "Copy exactly once, with no other text or punctuation: ヅㄱ丂"
     control = _answer(target, prompt, **DIRECT)["choices"][0]["message"]["content"]
     text = _answer(target, prompt, **DIRECT, **fields)["choices"][0]["message"]["content"]
     before, after = (count_in(value, letters.banned) for value in (control, text))
