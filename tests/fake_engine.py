@@ -89,7 +89,7 @@ def technique(name: str, realizations: Sequence[Realization], policy: Policy = P
     def requires(self, params):
         return frozenset()
 
-    def offer(self, model, params, prepared):
+    def offer(self, model, params, preparation):
         return list(realizations)
 
     members = {"name": name, "domain": Domain.QUALITY, "scope": Scope.REQUEST, "policy": policy, "Params": NoParams,

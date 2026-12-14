@@ -54,7 +54,7 @@ class Use:
     technique: Technique
     params: object
     policy: Policy
-    prepared: Mapping[str, object] = field(default_factory=dict)
+    realizations: tuple[Realization, ...] = ()
 
 
 @dataclass(frozen=True)

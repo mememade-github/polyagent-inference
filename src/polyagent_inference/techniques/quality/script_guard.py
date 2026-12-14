@@ -29,7 +29,7 @@ from functools import lru_cache
 from typing import Callable
 
 from ...core.primitives import Constraint, OutputCheck, Phase, Scope, TokenMask
-from ...core.technique import Domain, Guarantee, Realization, Technique, register
+from ...core.technique import Domain, Guarantee, Preparation, Realization, Technique, register
 from ...launch.store import TAILS_FOLDER
 
 # Code point ranges by script name for `forbid`. These are block ranges, not the Unicode Script property; only the
@@ -270,7 +270,6 @@ def gbnf_outside(ranges) -> str:
 @register
 class ScriptGuard(Technique):
     name = "script_guard"
-    prepare_for = TokenMask
     domain = Domain.QUALITY
     scope = Scope.REQUEST
 
@@ -296,8 +295,22 @@ class ScriptGuard(Technique):
     def requires(self, params) -> frozenset:
         return frozenset()
 
-    def prepare(self, model, checkpoint, params, store):
+    def realizations(self, model, params, preparation: Preparation):
+        """Prefer a mask. On engines without masks both modes use the format slot."""
+        phase = Phase(params.phase)
+        count = OutputCheck("script_count", params.mode())
         letters = guarded_letters(params.forbid, params.allow)
+        options = []
+        if preparation.declares(TokenMask):
+            mask = self._mask(preparation, params, letters)
+            options.append(Realization("token_mask", (TokenMask((mask,), phase), count), Guarantee.HARD))
+        if not options or params.forbid:
+            grammar = Constraint("grammar", gbnf_outside(letters.banned), phase, "gbnf")
+            options.append(Realization("grammar", (grammar, count), Guarantee.HARD))
+        return options
+
+    def _mask(self, preparation: Preparation, params, letters: Letters):
+        store, checkpoint = preparation.store, preparation.checkpoint
 
         def build():
             vocabulary = store.vocabulary(checkpoint)
@@ -306,21 +319,7 @@ class ScriptGuard(Technique):
         key = {"rule": MASK_RULE, **{name: sorted(names) for name, names in params.mode()}}
         mask = store.derived(self.name, key, checkpoint, build)
         store.companion(mask, TAILS_FOLDER, lambda: tail_rule(store.vocabulary(checkpoint), letters))
-        return {"mask": mask}
-
-    def realizations(self, model, params, prepared):
-        """Prefer a mask. On engines without masks both modes use the format slot."""
-        phase = Phase(params.phase)
-        count = OutputCheck("script_count", params.mode())
-        options = []
-        if "mask" in prepared:
-            mask = TokenMask((prepared["mask"],), phase)
-            options.append(Realization("token_mask", (mask, count), Guarantee.HARD))
-        if not options or params.forbid:
-            letters = guarded_letters(params.forbid, params.allow)
-            grammar = Constraint("grammar", gbnf_outside(letters.banned), phase, "gbnf")
-            options.append(Realization("grammar", (grammar, count), Guarantee.HARD))
-        return options
+        return mask
 
 
 def _lower_case(names) -> tuple[str, ...]:

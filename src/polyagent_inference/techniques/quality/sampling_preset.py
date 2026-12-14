@@ -21,11 +21,8 @@ class SamplingPreset(Technique):
     def requires(self, params) -> frozenset:
         return frozenset()
 
-    def prepare(self, model, checkpoint, params, store):
+    def realizations(self, model, params, preparation):
         if params.task not in model.sampling:
             raise ValueError(f"model {model.name} has no sampling preset for task {params.task!r}")
-        return {}
-
-    def realizations(self, model, params, prepared):
         values = tuple(model.sampling[params.task].items())
         return [Realization("preset", (Sampling(values),), None)]

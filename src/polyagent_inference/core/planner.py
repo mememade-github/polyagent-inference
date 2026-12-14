@@ -11,7 +11,7 @@ from .engine import Capability, Engine, LaunchPatch, Lowering, Unsupported
 from .plan import Candidate, Catalogue, FieldSpec, Plan, Rejected, Use, normalize_phase, reasons_model
 from .primitives import Capacity, ImageInput, Phase, Primitive, Scope, Weights
 from .settings import LaunchSettings
-from .technique import Guarantee, Policy, Realization, meets
+from .technique import Guarantee, Policy, Preparation, Realization, meets
 
 
 class Unusable(Exception):
@@ -72,7 +72,7 @@ class Planner:
         run.stop_if_rejected()
         lower_profile_primitives(run)
         run.stop_if_rejected()
-        prepare_derived_files(run)
+        prepare_realizations(run)
         run.stop_if_rejected()
         choose_process_techniques(run)
         collect_request_candidates(run)
@@ -179,24 +179,24 @@ def _lower_profile_primitive(run: Run, primitive: Primitive) -> None:
     run.taken.update(dict.fromkeys(primitive.slots(), "profile"))
 
 
-# Step 4. Derived files.
+# Step 4. Technique alternatives and the files they use.
 
-def prepare_derived_files(run: Run) -> None:
-    for name in list(run.uses):
-        _prepare(run, name)
+def prepare_realizations(run: Run) -> None:
+    def declares(primitive: type[Primitive]) -> bool:
+        return bool(run.engine.declared(primitive, run.model))
+
+    preparation = Preparation(run.checkpoint, run.store, declares)
+    for name in run.uses:
+        _prepare(run, name, preparation)
 
 
-def _prepare(run: Run, name: str) -> None:
+def _prepare(run: Run, name: str, preparation: Preparation) -> None:
     use = run.uses[name]
-    primitive = use.technique.prepare_for
-    if primitive and not run.engine.declared(primitive, run.model):
-        return
     try:
-        prepared = use.technique.prepare(run.model, run.checkpoint, use.params, run.store)
+        options = use.technique.realizations(run.model, use.params, preparation)
+        run.uses[name] = replace(use, realizations=tuple(options))
     except (FileNotFoundError, ValueError) as problem:
         run.reasons.append(f"{name}: {problem}")
-        return
-    run.uses[name] = replace(use, prepared=prepared)
 
 
 # Resolving one realization.
@@ -227,8 +227,7 @@ def _require_free_slots(run: Run, candidate: Candidate) -> None:
 
 def _outcomes(run: Run, name: str, use: Use, make) -> list[tuple[str, object]]:
     """Every realization of a technique, as a candidate or as the reason it is unusable."""
-    realizations = use.technique.realizations(run.model, use.params, use.prepared)
-    return [(realization.name, _attempt(make, run, name, realization)) for realization in realizations]
+    return [(option.name, _attempt(make, run, name, option)) for option in use.realizations]
 
 
 def _attempt(make, run: Run, name: str, realization: Realization):

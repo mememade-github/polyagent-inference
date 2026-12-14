@@ -34,7 +34,7 @@ class ReasoningPolicy(Technique):
     def requires(self, params) -> frozenset:
         return frozenset({Trait.REASONING_MARKERS})
 
-    def realizations(self, model, params, prepared):
+    def realizations(self, model, params, preparation):
         effort = () if params.effort is None else (Reasoning((("effort", params.effort),)),)
         budget = () if params.budget is None else (ReasoningBudget(params.budget),)
         return [Realization("fields", (*effort, *budget), None)]

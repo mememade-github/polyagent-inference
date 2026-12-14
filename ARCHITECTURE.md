@@ -142,22 +142,24 @@ class Realization:         # one way to achieve the purpose
     primitives: tuple[Primitive, ...]
     guarantee: Guarantee | None   # what its engine-bound primitives must deliver; None when it restricts no output
 
+@dataclass(frozen=True)
+class Preparation:
+    checkpoint: ModelArtifact
+    store: Store
+    declares: Callable[[type[Primitive]], bool]
+
 class Technique(ABC):
     name: ClassVar[str]                      # registry key used in profiles and reports
     domain: ClassVar[Domain]
     scope: ClassVar[Scope]                   # PROCESS or REQUEST
     policy: ClassVar[Policy] = Policy.ENFORCE  # the policy an entry gets when the profile writes none (section 4.5)
     Params: ClassVar[type]                   # validated when a profile loads
-    prepare_for: ClassVar[type | None] = None
 
     @abstractmethod
     def requires(self, params) -> frozenset[Trait]: ...
 
-    def prepare(self, model, checkpoint, params, store) -> Mapping[str, ArtifactRef]:
-        return {}                            # derived files; the checkpoint is already chosen
-
     @abstractmethod
-    def realizations(self, model, params, prepared) -> Sequence[Realization]: ...
+    def realizations(self, model, params, preparation: Preparation) -> Sequence[Realization]: ...
         # most preferred first
 ```
 
@@ -177,7 +179,6 @@ Example, a quality technique with two realizations:
 ```python
 class ScriptGuard(Technique):
     name = "script_guard"
-    prepare_for = TokenMask
     domain = Domain.QUALITY
     scope = Scope.REQUEST
 
@@ -190,21 +191,15 @@ class ScriptGuard(Technique):
     def requires(self, p):
         return frozenset()
 
-    def prepare(self, model, checkpoint, p, store):
-        letters = guarded_letters(p.forbid, p.allow)       # banned and permitted letters
-        build = lambda: [i for i, token in enumerate(store.vocabulary(checkpoint)) if banned(token, letters)]
-        mask = store.derived(self.name, ..., checkpoint, build)
-        store.companion(mask, TAILS_FOLDER, lambda: tail_rule(store.vocabulary(checkpoint), letters))
-        return {"mask": mask}
-
-    def realizations(self, model, p, prepared):
-        count = OutputCheck("script_count", p.mode())        # (("forbid", ...),) or (("allow", ...),)
+    def realizations(self, model, p, preparation):
+        count = OutputCheck("script_count", p.mode())
+        letters = guarded_letters(p.forbid, p.allow)
         options = []
-        if "mask" in prepared:
-            mask = TokenMask((prepared["mask"],), Phase(p.phase))
+        if preparation.declares(TokenMask):
+            ref = self._mask(preparation, p, letters)
+            mask = TokenMask((ref,), Phase(p.phase))
             options.append(Realization("token_mask", (mask, count), Guarantee.HARD))
         if not options or p.forbid:
-            letters = guarded_letters(p.forbid, p.allow)
             grammar = Constraint("grammar", gbnf_outside(letters.banned), Phase(p.phase), "gbnf")
             options.append(Realization("grammar", (grammar, count), Guarantee.HARD))
         return options
@@ -360,7 +355,7 @@ class Plan:
 1. **Validate.** Load each technique the profile names and validate its parameters. Check `technique.requires(params)` against `model.traits`. A missing trait rejects the profile.
 2. **Checkpoint.** The profile's `checkpoint` names one `ModelArtifact`. The engine must load its format, and when both its footprint and the hardware's memory are declared, the footprint must fit. A failure rejects the profile; an undeclared footprint is reported as unverified. Everything after this step may depend on the checkpoint.
 3. **Profile primitives.** The profile itself contributes `Weights` (from `checkpoint`), `Capacity` (from `serving`) and, when `serving.images` is given, `ImageInput`. A model whose data declares no image input, or an engine release and family without a declaration for `ImageInput`, rejects the profile with that reason.
-4. **Derived files.** The planner skips a technique's `prepare` if the technique names a primitive in `prepare_for` and the engine declares no such primitive for the model. The store keys a file on the technique, its parameters and the checkpoint revision so a repeated plan reuses it.
+4. **Prepare realizations.** Each technique builds its ordered alternatives once with the chosen checkpoint, store and a query for primitives declared for this model. It derives files only for alternatives that need them. A missing vocabulary for a declared mask rejects the plan. Without a mask declaration, the script guard builds a grammar directly. The store keys a file on the technique, its parameters and the checkpoint revision so a repeated plan reuses it.
 5. **Process techniques**, in profile order. For each realization, `engine.resolve` is asked for every primitive with the realization's guarantee. The technique takes its first realization in which every primitive resolves, no slot is already taken and no launch setting contradicts one already fixed. The settings of the chosen lowerings are then fixed.
 6. **Request techniques.** Every realization is resolved in the same way. Gateway primitives are not sent to the adapter; the planner checks that their operation is registered. The realizations that resolve are the candidates for the technique's menu.
 7. **Caller fields.** For each standard field, the adapter's declarations for the primitive it becomes give the candidate mechanisms and their limits. A `response_format` needs `HARD`; the other fields restrict nothing and need no guarantee.

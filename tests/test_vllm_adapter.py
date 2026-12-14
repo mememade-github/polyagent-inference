@@ -18,6 +18,7 @@ from polyagent_inference.core.technique import Guarantee, Realization, registry
 from polyagent_inference.engines.probe import ProbeTarget
 from polyagent_inference.engines.vllm import adapter, probes
 from polyagent_inference.engines.vllm.adapter import VLLM, release_of, render_setting
+from polyagent_inference.launch.store import Store
 from thinker import HARDWARE, THINKER, thinker_profile, thinker_store
 
 BUILD = "0.35.0rc1.dev499+gf07ca0633"
@@ -318,6 +319,18 @@ def test_no_technique_launches_the_prefix_cache_flag(tmp_path):
     entries = [{"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
                {"use": "reasoning_policy", "params": {"budget": 256}}]
     assert "--enable-prefix-caching" not in plan(tmp_path, *entries).launch.arguments
+
+
+def test_missing_mask_vocabulary_and_invalid_preset_are_both_reported(tmp_path, engine):
+    profile = thinker_profile({"use": "script_guard", "params": {"forbid": ["Han"]}},
+                              {"use": "sampling_preset", "params": {"task": "unknown"}})
+    planner = Planner(engine, Store(tmp_path), Catalogue(registry(), FIELDS, tuple(OUTPUT_CHECKS)))
+    with pytest.raises(Rejected) as caught:
+        planner.plan(profile, THINKER)
+    assert caught.value.reasons == [
+        f"script_guard: checkpoint owner/Tiny-Thinker is not at {tmp_path}/models/Tiny-Thinker; run `fetch` first",
+        "sampling_preset: model thinker has no sampling preset for task 'unknown'",
+    ]
 
 
 def test_answer_phase_guard_lowers_to_the_plugin(tmp_path):

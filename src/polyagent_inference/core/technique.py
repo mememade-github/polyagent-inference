@@ -4,9 +4,13 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
-from typing import ClassVar, Mapping, Sequence
+from typing import TYPE_CHECKING, Callable, ClassVar, Mapping, Sequence
 
-from .primitives import ArtifactRef, Primitive, Scope
+from ..models.spec import ModelArtifact
+from .primitives import Primitive, Scope
+
+if TYPE_CHECKING:
+    from ..launch.store import Store
 
 
 class Domain(Enum):
@@ -43,24 +47,28 @@ class Realization:
     guarantee: Guarantee | None    # what its engine-bound primitives must deliver
 
 
+@dataclass(frozen=True)
+class Preparation:
+    """Files and primitive declarations available for the chosen checkpoint."""
+
+    checkpoint: ModelArtifact
+    store: Store
+    declares: Callable[[type[Primitive]], bool]
+
+
 class Technique(ABC):
     name: ClassVar[str]
     domain: ClassVar[Domain]
     scope: ClassVar[Scope]                        # PROCESS or REQUEST
     policy: ClassVar[Policy] = Policy.ENFORCE     # the policy an entry gets when the profile writes none
     Params: ClassVar[type]
-    prepare_for: ClassVar[type | None] = None     # skip file derivation without this primitive
 
     @abstractmethod
     def requires(self, params) -> frozenset:
         """Traits the model must have."""
 
-    def prepare(self, model, checkpoint, params, store) -> Mapping[str, ArtifactRef]:
-        """Derived files. The checkpoint is already chosen."""
-        return {}
-
     @abstractmethod
-    def realizations(self, model, params, prepared) -> Sequence[Realization]:
+    def realizations(self, model, params, preparation: Preparation) -> Sequence[Realization]:
         """Alternative ways to achieve the purpose, most preferred first."""
 
 

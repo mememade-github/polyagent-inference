@@ -21,5 +21,5 @@ class KVCachePrecision(Technique):
     def requires(self, params) -> frozenset:
         return frozenset()
 
-    def realizations(self, model, params, prepared):
+    def realizations(self, model, params, preparation):
         return [Realization("kv_cache", (KVCachePrecisionPrimitive(params.dtype),), None)]

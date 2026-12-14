@@ -38,7 +38,7 @@ class SpeculativeDecoding(Technique):
     def requires(self, params) -> frozenset:
         return METHOD_TRAITS[params.method]
 
-    def realizations(self, model, params, prepared):
+    def realizations(self, model, params, preparation):
         speculation = Speculation(params.method, params.tokens, params.lookup_min, params.lookup_max)
         return [Realization(params.method, (speculation,), None)]
 

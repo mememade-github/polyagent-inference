@@ -2,9 +2,12 @@
 import pytest
 
 from polyagent_inference.api.ops import script_count
+from polyagent_inference.core.primitives import TokenMask
+from polyagent_inference.core.technique import Preparation
 from polyagent_inference.techniques.quality.script_guard import (ScriptGuard, banned, banned_after, gbnf_outside,
                                                                  guarded_letters, shared_tails, tail_rule,
                                                                  unfinished_tail)
+from thinker import ARTIFACT, THINKER, thinker_store
 
 HAN = guarded_letters(forbid=("Han",))
 ZHONG = "中".encode("utf-8")       # e4 b8 ad
@@ -123,9 +126,10 @@ def test_allow_names_hangul_latin_or_greek(name):
         ScriptGuard.Params(allow=(name,))
 
 
-def test_allow_mask_is_the_only_realization():
+def test_allow_mask_is_the_only_realization(tmp_path):
     params = ScriptGuard.Params(allow=("hangul", "latin", "greek"), phase="answer")
-    realizations = ScriptGuard().realizations(None, params, {"mask": None})
+    preparation = Preparation(ARTIFACT, thinker_store(tmp_path), lambda primitive: primitive is TokenMask)
+    realizations = ScriptGuard().realizations(THINKER, params, preparation)
     assert [realization.name for realization in realizations] == ["token_mask"]
 
 
