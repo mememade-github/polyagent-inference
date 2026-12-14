@@ -128,3 +128,7 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-14] ingest | Gateway endpoint scope
 
 - Recorded [which callers would need another API](api/chat-completions.md#scope-of-other-endpoints), the engine route sources and the [local routing check](operations/measurement.md#runs-cited-by-the-wiki).
+
+## [2026-12-14] ingest | Engine extension points and alternatives
+
+- Compared [serving and routing designs](operations/extension-options.md) against versioned source. Added untested [deployment options](models/qwen4-35b-a3b.md) and [script checks](techniques/script-guard.md).

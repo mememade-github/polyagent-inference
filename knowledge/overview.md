@@ -18,7 +18,7 @@ Polyagent Inference is a local LLM service: an OpenAI-compatible gateway in fron
 | Option | Status | Basis |
 |---|---|---|
 | Technique-shaped abstraction (technique, primitive, engine adapter, planner) | adopted | one purpose maps to a request field on one engine, launch-time code on another and nothing on a third (ARCHITECTURE.md section 2) |
-| One engine process per profile, the gateway routing by `model` | adopted | ARCHITECTURE.md section 6 |
+| One engine process per profile, the gateway routing by `model` | adopted | ARCHITECTURE.md section 6 and [alternatives for launch, translation and routing](operations/extension-options.md) |
 | Several engine calls per request (regenerate after a failed check, best-of-n) | not tried | not possible in this design (ARCHITECTURE.md section 7); needs a gateway operation that issues engine calls |
 
 Tool calling: [api/chat-completions.md](api/chat-completions.md). Changing the weights: [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md).
