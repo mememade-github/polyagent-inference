@@ -19,8 +19,9 @@ multiple-choice accuracy against the gateway or an engine. Bundled profiles:
 `example-chat` (llama.cpp on CPU), `example-sglang-chat` (SGLang on one GPU)
 and four for Qwen4-35B-A3B with vLLM on one RTX 5090. One shares the card
 with other services. The dedicated profiles serve text, text with MTP
-speculative decoding, or text and images. The [Basalt v0.7.3 trial](REFERENCE.md#basalt-on-one-rtx-5090)
-uses a separate Qwen4 pack and a locally built image on a dedicated card.
+speculative decoding, or text and images. The [Basalt v0.7.3 text profile](REFERENCE.md#basalt-on-one-rtx-5090)
+uses DFlash 2 and an optional answer grammar with a separate Qwen4 pack on a
+dedicated RTX 5090. Switch off the grammar for tool calls or JSON output.
 The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).

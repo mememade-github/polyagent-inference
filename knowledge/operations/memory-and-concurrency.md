@@ -1,6 +1,8 @@
 # Memory budgets and concurrency
 
-Three bundled Qwen4 profiles split one RTX 5090 three ways: a shared card (26.0 GB, 16 sequences), the whole card (29.4 GB, 48 sequences, the most throughput under load) and the whole card with MTP (29.0 GB, 12 sequences, the fastest single request). Each meets the latency bound up to its own `parallel`. For the two dedicated profiles one step above it the KV cache is full, requests wait, and the bound is missed; the shared profile's 16 was not pushed to its KV cache's limit (17 and 18 not measured). On a shared card the budget must leave about 1 GB free at the lowest point under load. A fourth profile takes the whole card with image input; it has its own page, [vision-profile.md](vision-profile.md).
+Three bundled vLLM text profiles for Qwen4 split one RTX 5090 three ways: a shared card (26.0 GB, 16 sequences), the whole card (29.4 GB, 48 sequences, the most throughput under load) and the whole card with MTP (29.0 GB, 12 sequences, the fastest single request). Each meets the latency bound up to its own `parallel`. For the two dedicated profiles one step above it the KV cache is full, requests wait, and the bound is missed; the shared profile's 16 was not pushed to its KV cache's limit (17 and 18 not measured). On a shared card the budget must leave about 1 GB free at the lowest point under load. A fourth profile takes the whole card with image input; it has its own page, [vision-profile.md](vision-profile.md).
+
+For the separate Basalt pack, see the [dedicated text profile and concurrent long prompts](../engines/basalt.md). Its budget controls cache placement through a VRAM reserve.
 
 ## Premises
 

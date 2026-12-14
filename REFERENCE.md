@@ -181,54 +181,69 @@ tests cover that. Keep the engine port reachable by the gateway only.
 
 ### Basalt on one RTX 5090
 
-`qwen4-rtx5090-basalt-chat` runs the Basalt v0.7.3 Linux x64 release on a
-dedicated Blackwell GPU. See the [driver requirements](https://github.com/jesdga95/basalt/blob/v0.7.3/docs/platforms.md)
-and the [trial results and limits](knowledge/engines/basalt.md). Build from the
-repository root. The Dockerfile checks the release archive's SHA-256 before
-extracting it and starts `basalt serve` so the adapter can pass the model path.
-The upstream image sets a fixed `--config` that conflicts with that path.
+`qwen4-rtx5090-basalt-chat` serves text on a dedicated RTX 5090. It uses
+the Basalt v0.7.3 Linux x64 release, a 34.4 GB Qwen4 pack, DFlash 2 and an
+answer grammar. Allow the container 8 CPUs and 64 GiB of host memory.
+Check the [driver requirements](https://github.com/jesdga95/basalt/blob/v0.7.3/docs/platforms.md)
+and [measured limits](knowledge/engines/basalt.md).
+
+Build from the checkout root. The Dockerfile pins the Linux amd64 base,
+checks the release archive before extracting it and starts `basalt serve`.
+Using the upstream image's `--config` would conflict with the model path.
+The resulting tag is local. Record the image ID on each host.
 
 ```bash
 build_dir=$(mktemp -d)
 archive=basalt-v0.7.3-linux-x64.tar.gz
-curl --fail --location --output "$build_dir/$archive" "https://github.com/jesdga95/basalt/releases/download/v0.7.3/$archive"
-docker build --tag polyagent-inference-basalt:0.7.3 --file src/polyagent_inference/engines/basalt/Dockerfile "$build_dir" &&
+image=polyagent-inference-basalt:0.7.3-r1
+curl --fail --location --output "$build_dir/$archive" "https://github.com/jesdga95/basalt/releases/download/v0.7.3/$archive" &&
+  docker build --tag "$image" --file src/polyagent_inference/engines/basalt/Dockerfile "$build_dir" &&
+  docker image inspect "$image" --format '{{.Id}}' &&
   rm "$build_dir/$archive" && rmdir "$build_dir"
 ```
 
 Use the `pai` function and internal `NET` from [Service commands](#service-commands).
-The dedicated text trial has a separate model directory. Run `fetch` before
-`plan` even with a Docker volume. The planner reads the pack's embedded vocabulary.
+Run `fetch` before mounting the host directory. `plan` needs no copy of the
+pack. It checks the weight footprint, while `up` checks the running release.
+Confirm the capacity probe reports 28 slots of 32,768 tokens each before
+starting the gateway. Stop on a failed probe. If the engine reduced the
+slot count, lower `serving.parallel` in a separate profile and remeasure.
 
 ```bash
 profile=qwen4-rtx5090-basalt-chat
 engine_url=http://polyagent-inference-$profile:8080
-pai fetch "$profile"
-pai plan "$profile" --network NET
-pai up "$profile" --network NET --check-in-network --helper-image python:3.12-slim
-pai probe "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim
-pai serve "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim --port 8100
+pai fetch "$profile" &&
+  pai plan "$profile" --network NET &&
+  pai up "$profile" --network NET --check-in-network --helper-image python:3.12-slim &&
+  pai probe "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim &&
+  pai serve "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim --port 8100
 ```
 
-Check the capacity probe before serving. If the slot count fell during startup,
-lower `serving.parallel` in a separate profile and relaunch. Stop the gateway
-and use `pai down "$profile"` after the trial.
+In another shell with the same `pai` function, run the sweep twice. Check
+both warm-up and steady-state results. The [latency objective](knowledge/operations/measurement.md)
+applies to the bundled short prompts after warm-up. Long inputs can queue
+for tens of seconds and slow the next short requests. Warm up again
+after a batch of long generations. Limit clients to 28 concurrent requests.
+Stop the gateway before `pai down qwen4-rtx5090-basalt-chat`.
 
-The example leaves drafting and script filtering off. To reproduce a variant,
-save a copy of the [profile](src/polyagent_inference/profiles/examples/qwen4-rtx5090-basalt-chat.json)
-under a new name. Set its `name` accordingly, use the file path as `PROFILE`
-and the new name in `ENGINE`. Add one of these entries to `techniques`.
+```bash
+pai measure qwen4-rtx5090-basalt-chat --url http://polyagent-inference-helper-serve:8100 \
+  --via-network NET --helper-image python:3.12-slim --concurrency 1,16,24,28 \
+  --requests 192 --max-tokens 512 --slo-ttft-p99 1 --slo-tpot-p99 0.05
+```
 
-| Trial | Entry |
-|---|---|
-| MTP | `{"use":"speculative_decoding","params":{"method":"mtp","tokens":1}}` |
-| DFlash 2 | `{"use":"speculative_decoding","params":{"method":"dflash2","tokens":7}}` |
-| Answer grammar | `{"use":"script_guard","policy":"optional","params":{"allow":["hangul","latin","greek"],"phase":"answer","grammar_only":true}}` |
+The profile's `script_guard` allows Hangul, Latin and Greek in the answer.
+It takes the format slot. Include `"polyagent":{"techniques":{"script_guard":false}}`
+in a request for active tools or JSON output. When the guard is off, `auto`
+can yield a tool call or a formatted answer. The gateway checks JSON only
+on the answer branch. Only the gateway should reach the engine, which
+accepts raw GBNF when the profile includes the guard.
 
-With the answer grammar, include `"polyagent":{"techniques":{"script_guard":false}}`
-in requests using tools or JSON constraints. Otherwise the gateway refuses the
-combination. Keep the engine isolated. The gateway supplies its own grammar,
-and the launch enables the server's raw GBNF field.
+For a comparison, save a copy of the [profile](src/polyagent_inference/profiles/examples/qwen4-rtx5090-basalt-chat.json)
+under a new name and set `name` accordingly. Use its path as `PROFILE`
+and its new name in `ENGINE`. Remove `speculative_decoding` to disable
+drafting or change its parameters to `{"method":"mtp","tokens":1}`.
+Removing `script_guard` from the profile closes raw GBNF at launch.
 
 ## Verification
 

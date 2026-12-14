@@ -5,7 +5,7 @@
 ## Premises
 
 - Commands and placeholders: REFERENCE.md, service commands. Launch path and helper: ARCHITECTURE.md section 6. Network rules: section 11.
-- Registry images pinned by digest for llama.cpp, SGLang and vLLM. The [Basalt trial](../engines/basalt.md) uses a local image built from a hash-checked release archive; `identify` reads the engine's own report (ARCHITECTURE.md section 4.4).
+- Registry images pinned by digest for llama.cpp, SGLang and vLLM. The [Basalt profile](../engines/basalt.md) uses a local image built from a digest-pinned base and a hash-checked release archive. `identify` reads the engine's own report (ARCHITECTURE.md section 4.4).
 - Commit `0d65a7b`, 2026-12-09; the volume marker, the start cleanup and `--model-data-dir` on the launch-audit fixes based on `4e6b268` (2026-12-10).
 - When `fetch` must come before `plan`, `render` and `up`: ARCHITECTURE.md section 6.
 
@@ -13,7 +13,7 @@
 
 | Option | Status | Basis |
 |---|---|---|
-| `fetch` brings the checkpoint: a single GGUF or Basalt file, or every file of a safetensors repository at its pinned commit, each checked against the hub's listing, resumable, a token only from `HF_TOKEN` (ARCHITECTURE.md section 6) | adopted | round 9: Qwen4 from nothing on the server and Qwen2.5 on the development host; the first engine start needs no hand-placed folder ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md), [../models/qwen2.5-0.5b-instruct.md](../models/qwen2.5-0.5b-instruct.md)) |
+| `fetch` brings the checkpoint: a single GGUF or Basalt file checked against its declared hash when supplied, or a complete safetensors repository checked against the pinned listing, resumable, a token only from `HF_TOKEN` (ARCHITECTURE.md section 6) | adopted | The [Basalt transfer](../engines/basalt.md#pack-and-launch) used an empty directory. Round 9 covered the Qwen4 safetensors checkpoint on the server and Qwen2.5 on the development host. The first engine start needs no hand-placed folder ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md), [../models/qwen2.5-0.5b-instruct.md](../models/qwen2.5-0.5b-instruct.md)) |
 | A Docker volume counts as holding the checkpoint only through a marker written after a complete copy, naming repository, revision and (for a single file) its sha256 (ARCHITECTURE.md section 6) | adopted | the earlier check (a GGUF file of the same size by string prefix, a folder by name) let a 3-byte file match a 30-byte one (audit) and took a cut-short copy or another revision for the pinned checkpoint; the runs below |
 | `--model-data-dir`: the operator's model data files read with the bundled ones (REFERENCE.md, service commands) | adopted | adding a model needed an edit of the package; the runs below |
 | Engine on an internal network, commands through a helper (`--check-in-network`, `--via-network`) | adopted | keeps the engine port away from anyone but the gateway; ran in every server round |

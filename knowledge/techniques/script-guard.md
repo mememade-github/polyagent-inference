@@ -1,6 +1,6 @@
 # script_guard
 
-`script_guard` restricts letters with a token mask or a grammar. Only the mask needs the vocabulary. In grammar-only mode the Qwen4 planner still reads the vocabulary for reasoning markers (ARCHITECTURE.md section 6). For Korean answers from Qwen4 the vLLM profiles allow Hangul, Latin and Greek in the answer phase; with it on, the product's check counted no letter outside that list in 100 answers, against 1,243 letters in 70 of 100 with it off, at the same speed and with accuracy within noise. On the adopted vLLM build the plugin's tail rule also closes the byte-by-byte path through the gateway's chat path, for a prompt that ends on a complete character (the two limits are under Premises), at 0.6 to 1.6 % (means of the two runs) of throughput on the bundled profiles (round 13 against round 9).
+`script_guard` restricts letters with a token mask or a grammar. Only the mask needs the vocabulary. The vLLM mask plugin also needs marker IDs on reasoning models (ARCHITECTURE.md section 6). For Korean answers from Qwen4 the vLLM profiles allow Hangul, Latin and Greek in the answer phase; with it on, the product's check counted no letter outside that list in 100 answers, against 1,243 letters in 70 of 100 with it off, at the same speed and with accuracy within noise. On the adopted vLLM build the plugin's tail rule also closes the byte-by-byte path through the gateway's chat path, for a prompt that ends on a complete character (the two limits are under Premises), at 0.6 to 1.6 % (means of the two runs) of throughput on the bundled profiles (round 13 against round 9).
 
 ## Premises
 
@@ -15,9 +15,9 @@
 |---|---|---|
 | `allow` Hangul, Latin, Greek, answer phase | adopted | results below |
 | `forbid` Han, Hiragana, Katakana for Korean answers | tried, not adopted | left 18 of 48 free-text answers with letters of other scripts or symbols and raised Latin words from 5.0 to 9.0 per answer (round 4, scripts outside the repository) |
-| `grammar_only: true` for either list | adopted | [Basalt v0.7.3 trials](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |
+| GBNF for either list on engines without a mask | adopted | [Basalt v0.7.3](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |
 | The first `allow` tail rule | tried, not adopted | left 125 Hangul syllables and 29 of the 94 compatibility jamo unspellable on the Qwen4 vocabulary; replaced by the rule of section 4.3 |
-| Default GBNF fallback (`forbid` only) | adopted | the fallback realization when the mask does not resolve; passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build; did not bind on SGLang v1.0.0 ([../engines/sglang.md](../engines/sglang.md)) |
+| GBNF fallback after a mask (`forbid` only) | adopted | the fallback realization when the mask does not resolve; passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build; did not bind on SGLang v1.0.0 ([../engines/sglang.md](../engines/sglang.md)) |
 | The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on both vocabularies with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
 | Banning, after a shared tail, only the tokens that complete a banned letter | not tried | set aside in design because it leaves the model free to enter tails only banned letters complete, which the decoder ends as U+FFFD; deciding it would need the round-11 leak run with it, counting banned letters and U+FFFD |
 | `logit_bias` on vLLM | not tried | at most 1024 entries, clamped to ±100, `SOFT` (D4) |
@@ -27,6 +27,8 @@
 The regular-expression realization: [../api/chat-completions.md](../api/chat-completions.md).
 
 ## Results
+
+The [marker preparation run](../operations/measurement.md#runs-cited-by-the-wiki) on the dedicated vLLM profile produced open and close marker IDs 248068 and 248069. All 19 probes passed, including answer-phase and byte-path masks. At temperature zero with reasoning off, the gateway copy request for `ヅㄱ丂` returned that text with two banned letters when the guard was disabled and `DUZZ` with zero when enabled. The enabled guard removed the banned letters and the model changed the answer.
 
 Product commands, `qwen4-rtx5090-dedicated-chat`, round 6 (`a8524a1`; [../operations/measurement.md](../operations/measurement.md)):
 

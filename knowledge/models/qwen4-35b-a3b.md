@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-The served model: a mixture-of-experts model with reasoning markers and a multi-token-prediction head, in a third-party NVFP4 W4A16 checkpoint that fits one RTX 5090 with room for its KV cache. `fetch` downloads it at the pinned commit without a token and checks each file against the hub's listing (results).
+The vLLM profiles serve a mixture-of-experts model with reasoning markers and a multi-token-prediction head, in a third-party NVFP4 W4A16 checkpoint that fits one RTX 5090 with room for its KV cache. `fetch` downloads it at the pinned commit without a token and checks each file against the hub's listing (results).
 
 ## Premises
 
@@ -14,7 +14,7 @@ The served model: a mixture-of-experts model with reasoning markers and a multi-
 | Option | Status | Basis |
 |---|---|---|
 | NVFP4 W4A16 checkpoint above | adopted | fits one RTX 5090 with a KV cache and serves the bundled [vLLM profiles](../operations/memory-and-concurrency.md) |
-| `basalt-nvfp4` | adopted | separate pack and embedded vocabulary for the [Basalt v0.7.3 profile](../engines/basalt.md) |
+| `basalt-nvfp4` | adopted | [Basalt v0.7.3](../engines/basalt.md) loads its own pack and embedded vocabulary. The planner uses the largest observed GPU weight placement, 19.4 GiB with MTP (19.1 GiB with DFlash 2 or drafting off). KV and scratch are additional. |
 | Other quantizations | not tried | add model data and run `fetch`, a launch to see whether it fits 31.8 GB with a KV cache, `measure` and `evaluate --against` a served checkpoint |
 | `--language-model-only` (text only) in every bundled vLLM Qwen4 profile but the vision one | adopted | the vision encoder costs weights and KV cache (D27) that a text-only profile does not use |
 | Image input (`serving.images`, 2 images of at most 4,194,304 pixels each) in `qwen4-rtx5090-dedicated-vision-chat` | adopted | the checkpoint answered images (D27); the pixel cap is the checkpoint README's, and an image takes (width / 32) × (height / 32) + 2 prompt tokens up to it (D28); budget, `parallel` and requests with images in flight from rounds 12 and 15 ([../operations/vision-profile.md](../operations/vision-profile.md)) |

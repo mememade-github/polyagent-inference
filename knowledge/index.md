@@ -15,7 +15,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 - [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the engine-wide launch options tried or not, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
 - [engines/sglang.md](engines/sglang.md): v1.0.0 with Qwen2.5-0.5B on one GPU; mask through `logit_bias` (byte path open), no grammar dialect, the mask's cost.
 - [engines/llamacpp.md](engines/llamacpp.md): b13043 on CPU; what is declared (tool calls with `auto` only) and what is only documented.
-- [engines/basalt.md](engines/basalt.md) compares v0.7.3 on a Qwen4 pack with the dedicated vLLM profile, including latency, paired accuracy, drafting and the grammar guard.
+- [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including latency after long batches, paired accuracy, drafting and the grammar guard.
 
 ## Models
 
@@ -38,7 +38,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Knowledge kept elsewhere
 
-- Engine facts read or observed per release, by ID (B1–B7 Basalt v0.7.3, V vLLM v0.35.0, D the adopted vLLM build, S SGLang v1.0.0, L llama.cpp b13043): ARCHITECTURE.md section 13; round 10 added D27 to D30, S14 to S17 and L16 to L18, round 12 D40, round 14 D35 (completed in round 15), round 16 D50 to D54, S20 to S23 and L20 to L24.
+- Engine facts read or observed per release, by ID (B1–B9 Basalt v0.7.3, V vLLM v0.35.0, D the adopted vLLM build, S SGLang v1.0.0, L llama.cpp b13043): ARCHITECTURE.md section 13; round 10 added D27 to D30, S14 to S17 and L16 to L18, round 12 D40, round 14 D35 (completed in round 15), round 16 D50 to D54, S20 to S23 and L20 to L24.
 - Capability declarations per engine release and their evidence: ARCHITECTURE.md section 5. Probe results: section 12.
 - The design (elements, contracts, planner, request path, security boundary): ARCHITECTURE.md sections 1 to 12.
 - What is and is not implemented: PROJECT.md. Commands: REFERENCE.md.

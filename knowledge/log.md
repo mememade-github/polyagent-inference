@@ -116,3 +116,7 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-12] ingest | Basalt text serving on RTX 5090
 
 - Added [measured trials](engines/basalt.md) and [run records](operations/measurement.md). Updated the profile, checkpoint, launch, API, guard and drafting options and the [index](index.md).
+
+## [2026-12-14] ingest | Dedicated Basalt text profile
+
+- Recorded [slot selection after long requests](engines/basalt.md), [run records](operations/measurement.md) and [launch requirements](operations/launch.md). Updated [guard selection](techniques/script-guard.md), [drafting](techniques/speculative-decoding.md), [formatted tool turns](api/chat-completions.md), the model and the [index](index.md).
