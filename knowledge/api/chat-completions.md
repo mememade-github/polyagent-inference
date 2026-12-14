@@ -60,12 +60,35 @@ Differences between engines pass through: `content` null or `""` beside calls, i
 | Video, audio and file parts | not tried | a run per engine showing it honoured; video worked on the vLLM build (D27) but no profile opens it |
 | Normalizing streamed `usage` and choice ids across engines | not tried | would change what the engine said (table above) |
 | Regular-expression or choice constraint (also the regex realization of `script_guard`) | not tried | `Constraint` kinds designed, not implemented (ARCHITECTURE.md section 5); llama.cpp b13043 has no regex field (L9) |
-| Other endpoints (`/v1/responses`, `/v1/completions`, `/v1/embeddings`) | not tried | awaiting an operator decision on scope; each would be a module under `api/` (ARCHITECTURE.md section 7) |
+| Additional generation and embedding endpoints | not tried | [Caller needs and engine routes](#scope-of-other-endpoints) |
 | Passing a list of text parts unchanged | tried, not adopted | round 16: the vLLM build joins the parts with nothing between them (D52), llama.cpp b13043 with a newline (L22), SGLang v1.0.0 with a space (S22) |
 | `developer` passed where the release renders it, as `system` elsewhere | adopted | round 16 (D51, S20, L21) |
 | `store: true` accepted without storing | tried, not adopted | a client that relies on storage would be misled; refused since round 16 |
 
+## Scope of other endpoints
+
+The gateway serves chat generation. Its [router](../../src/polyagent_inference/api/server.py) accepts one POST path. Both [streaming load](../../src/polyagent_inference/measure/load.py) and [multiple-choice grading](../../src/polyagent_inference/measure/choice.py) call it. None of the bundled callers or profiles requires another generation or vector API. There may be callers outside this repository.
+
+| Endpoint outside the current scope | When to reconsider it | What a working integration would need |
+|---|---|---|
+| `/v1/responses` | A client needs Responses items or its event stream. | Map tool results, errors, streaming events and technique reports. Decide whether to support stored response IDs or require the full history. |
+| `/v1/completions` | A raw-prompt client needs text completion or prompt log-likelihoods. | Validate tokenization, prompt log probabilities and phase handling without the chat template. The current grader reads generated choices. |
+| `/v1/embeddings` | A retrieval or indexing caller needs vectors. | Select an embedding checkpoint and pooling task, then verify dimensions, normalization and batching. The generation profiles have no vector output contract. |
+
+### Engine interfaces
+
+These release sources describe engine routes. The gateway does not forward arbitrary paths. A registered route alone establishes neither model support nor the fields a caller will receive.
+
+| Release | Generation | Embeddings |
+|---|---|---|
+| vLLM v0.35.0, source reference only | The [generation router](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/generate/api_router.py#L22-L38) registers [Completions](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/openai/completion/api_router.py#L37-L50) and [Responses](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/openai/responses/api_router.py#L48-L62). | [Task selection](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/launchers/api_server/routers.py#L86-L90) separates [pooling](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/pooling/factories.py) from generation. Check the [embedding handler](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/pooling/embed/api_router.py#L21-L45) for the selected model. |
+| SGLang v1.0.0 | The [HTTP server](https://github.com/sgl-project/sglang/blob/v1.0.0/python/sglang/srt/entrypoints/http_server.py) defines both routes. Responses initialization can fail separately. Chaining with a previous ID needs the [response store](https://github.com/sgl-project/sglang/blob/v1.0.0/docs/docs/advanced_features/server_arguments.mdx#L1092-L1098). | The same server registers `/v1/embeddings`. Check the model and [embedding mode](https://github.com/sgl-project/sglang/blob/v1.0.0/docs/docs/advanced_features/server_arguments.mdx#L168-L178). |
+| llama.cpp b13043 | The server documents [Completions](https://github.com/ggml-org/llama.cpp/blob/b13043/tools/server/README.md#L1430) and converts [Responses](https://github.com/ggml-org/llama.cpp/blob/b13043/tools/server/README.md#L1706-L1713) to chat. | The [OpenAI-compatible route](https://github.com/ggml-org/llama.cpp/blob/b13043/tools/server/README.md#L1752-L1756) requires pooling other than `none`. |
+| Basalt v0.7.3 | The [handler](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L51-L66) lists both POST routes. It [does not retain responses](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L732-L734) for lookup. | The handler lists embeddings among unimplemented families. |
+
 ## Results
+
+- [Local routing check](../operations/measurement.md#runs-cited-by-the-wiki), 2026-12-14. POSTs to the three excluded paths returned 404 `not_found` without reaching the engine stub. A chat request reached it once and returned 200. A chat request with an unknown profile returned 404 `model_not_found`.
 
 All through the gateway; runs in [../operations/measurement.md](../operations/measurement.md). How each engine answered requests over its limits, and the tool-calling and round-10 results per engine: [../engines/vllm.md](../engines/vllm.md), [../engines/sglang.md](../engines/sglang.md), [../engines/llamacpp.md](../engines/llamacpp.md).
 

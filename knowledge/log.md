@@ -124,3 +124,7 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-14] ingest | Basalt and dedicated vLLM operating points
 
 - Added the [profile comparison](engines/basalt.md#choosing-between-dedicated-text-profiles) and recorded the [local guard policy check](operations/measurement.md#runs-cited-by-the-wiki).
+
+## [2026-12-14] ingest | Gateway endpoint scope
+
+- Recorded [which callers would need another API](api/chat-completions.md#scope-of-other-endpoints), the engine route sources and the [local routing check](operations/measurement.md#runs-cited-by-the-wiki).
