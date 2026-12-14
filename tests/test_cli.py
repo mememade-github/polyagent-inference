@@ -258,6 +258,23 @@ def serve_in_network(tmp_path, *extra):
                      "--via-network", "internal", "--helper-image", "example/python", *extra])
 
 
+def test_prepare_the_store_before_docker_can_create_it_as_root(tmp_path, monkeypatch):
+    home = tmp_path / "new-store"
+    observed = []
+    monkeypatch.setattr(cli.Helper, "run", lambda *args: observed.append(home.is_dir()) or 0)
+    cli.main(["--home", str(home), "--models-dir", str(tmp_path), "serve", "qwen4-rtx5090-basalt-chat",
+              "--engine-url", "http://engine:8080", "--via-network", "internal"])
+    assert observed == [True]
+
+
+def test_an_invalid_store_path_prevents_engine_start(tmp_path, docker_calls, helper_runs):
+    home = tmp_path / "file"
+    home.touch()
+    status = cli.main(["--home", str(home), "--models-dir", str(tmp_path), "up", "qwen4-rtx5090-basalt-chat",
+                       "--network", "internal", "--check-in-network"])
+    assert (status, docker_calls, helper_runs) == (cli.FAILURE, [], [])
+
+
 def test_gateway_on_an_internal_network_is_not_published_by_default(tmp_path, helper_calls):
     serve_in_network(tmp_path)
     assert helper_calls == [("run", "internal")]

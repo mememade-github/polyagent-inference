@@ -125,14 +125,15 @@ def up(arguments: argparse.Namespace) -> int:
     placement = placement_of(arguments)
     if arguments.check_in_network and not placement.network:
         raise ValueError("--check-in-network needs --network")
+    helper = _helper(arguments, placement.network) if arguments.check_in_network else None
     _place_checkpoint(setup, placement)
     docker.create(launch, placement)
     try:
         docker.start(launch.name)
     except RuntimeError as problem:
         raise RuntimeError(f"{problem}; {_remove_failed(arguments, launch.name)}") from problem
-    if arguments.check_in_network:
-        return _confirm_in_network(arguments, launch, placement)
+    if helper is not None:
+        return _confirm_in_network(arguments, launch, helper, placement.base_url(launch))
     return _confirm_on_host(arguments, setup, launch, placement)
 
 
@@ -163,12 +164,10 @@ def _remove_failed(arguments: argparse.Namespace, name: str) -> str:
     return f"container {name} removed; {kept}"
 
 
-def _confirm_in_network(arguments: argparse.Namespace, launch, placement: docker.Placement) -> int:
+def _confirm_in_network(arguments: argparse.Namespace, launch, helper: Helper, base_url: str) -> int:
     """Health and release, checked by a helper on the engine's network; the host cannot reach the engine."""
-    base_url = placement.base_url(launch)
     command = [*_store_options(arguments), "identify", _profile_reference(arguments), "--engine-url", base_url,
                "--timeout", str(launch.start_timeout_seconds)]
-    helper = _helper(arguments, placement.network)
     status = helper.run_while("identify", command, lambda: docker.is_running(launch.name))
     if status == SUCCESS:
         print(base_url)
@@ -367,7 +366,9 @@ def _helper(arguments: argparse.Namespace, network: str) -> Helper:
     readable = (str(store.models_dir), *([str(profile.parent)] if profile.is_file() else []),
                 *(str(folder.resolve()) for folder in _model_data_dirs(arguments)))
     image = arguments.helper_image or load_profile(arguments.profile).image
-    return Helper(network, image, (str(Path(arguments.home).resolve()),), readable)
+    # A grammar-only plan may leave the store absent. Docker would create the bind source as root.
+    store.root.mkdir(parents=True, exist_ok=True)
+    return Helper(network, image, (str(store.root.resolve()),), readable)
 
 
 def _store_options(arguments: argparse.Namespace) -> list[str]:
