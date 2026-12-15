@@ -193,6 +193,8 @@ def _stream_options(body: dict) -> dict | None:
         raise reject("stream_options", "only include_usage is supported")
     if not isinstance(options.get("include_usage", False), bool):
         raise reject("stream_options.include_usage", "must be a boolean")
+    if options.get("include_usage") and not body.get("stream"):
+        raise reject("stream_options.include_usage", "requires stream: true")
     return options
 
 
@@ -310,6 +312,8 @@ def _json_schema_format(value: dict) -> Constraint:
         raise reject("response_format", "json_schema must hold a schema object")
     if not isinstance(inner.get("name"), str) or not inner["name"]:
         raise reject("response_format.json_schema.name", "is required, a non-empty string")
+    if inner.get("strict") is not None and not isinstance(inner["strict"], bool):
+        raise reject("response_format.json_schema.strict", "must be a boolean or null")
     return Constraint("json_schema", dict(inner), Phase.ANSWER)
 
 

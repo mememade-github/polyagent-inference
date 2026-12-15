@@ -257,6 +257,18 @@ def test_include_usage_that_is_not_a_boolean_is_refused(gateway, sent):
     assert (reply.status, reply.body["error"]["param"]) == (400, "stream_options.include_usage")
 
 
+@pytest.mark.parametrize("strict", ["false", 0, 1, []])
+def test_schema_strict_is_not_coerced_to_a_boolean(gateway, sent, strict):
+    schema = {**CALLER_SCHEMA, "strict": strict}
+    reply = post(gateway, {"response_format": {"type": "json_schema", "json_schema": schema}})
+    assert (reply.status, reply.body["error"]["param"], sent) == (400, "response_format.json_schema.strict", [])
+
+
+def test_usage_chunk_requires_a_stream(gateway, sent):
+    reply = post(gateway, {"stream_options": {"include_usage": True}})
+    assert (reply.status, reply.body["error"]["param"], sent) == (400, "stream_options.include_usage", [])
+
+
 def test_store_true_is_refused_because_nothing_is_stored(gateway, sent):
     reply = post(gateway, {"store": True})
     assert (reply.status, reply.body["error"]["param"], "nothing is stored" in reply.body["error"]["message"]) == (
