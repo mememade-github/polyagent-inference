@@ -219,6 +219,12 @@ class ToolCalls(Primitive):
             return TOOL_CHOICE_FUNCTION
         return str(self.choice)
 
+    def strict_names(self) -> tuple[str, ...]:
+        if not self.acts():
+            return ()
+        functions = (tool["function"] for tool in self.tools)
+        return tuple(function["name"] for function in functions if function.get("strict"))
+
     def acts(self) -> bool:
         return self.choice_kind() != TOOL_CHOICE_NONE
 

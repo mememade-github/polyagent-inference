@@ -63,7 +63,8 @@ SPECULATIVE_METHODS = ("mtp", "ngram")
 # The `qwen4` tool-call parser and its launch flags (D19); `parallel_tool_calls: false` honoured, by a mechanism not
 # isolated (D24).
 TOOL_FLAGS = {"auto_tool_choice": "--enable-auto-tool-choice", "tool_call_parser": "--tool-call-parser"}
-TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True, False)}
+TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True, False),
+               "strict_tool_choice": ("auto", "required", "function")}
 # `--logprobs-mode` defaults to `raw_logprobs`, read before any logits processor, the mask plugin included (D29).
 LOGPROBS_TAKEN = BEFORE_MASK
 

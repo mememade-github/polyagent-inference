@@ -13,6 +13,7 @@ For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](..
 
 | Option | Status | Basis |
 |---|---|---|
+| Strict function arguments | adopted | [Tool choice, parallel limits and comparison](../api/chat-completions.md#strict-function-arguments) |
 | Single-choice text adapter, separate pack and image | adopted | The [adapter](../../src/polyagent_inference/engines/basalt/adapter.py) supplies `--allowed-host` with the profile's container name. Docker and Compose keep their default host names (B6). |
 | Replace the dedicated vLLM profile | tried, not adopted | At its [operating point](#choosing-between-dedicated-text-profiles) the dedicated vLLM profile served more clients at higher throughput and lower first-token p99. |
 | 28 slots, 28.8 GiB budget on a 31.8 GiB card | adopted | Highest tested cap that met the short-request bounds twice after a long batch. The reserve of 3,072 MiB guides cache placement (B9). |

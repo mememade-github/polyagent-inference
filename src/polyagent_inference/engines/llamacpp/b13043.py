@@ -24,7 +24,8 @@ SAMPLING = {
 # Tool calls need no launch setting: the chat template is applied by default (L12). `required`, a named function and
 # `parallel_tool_calls: false` are not honoured (L13), so only `auto` (and `none`, which the gateway does not send) is
 # declared.
-TOOL_LIMITS = {"tool_choice": ("auto", "none"), "parallel_tool_calls": (True,)}
+TOOL_LIMITS = {"tool_choice": ("auto", "none"), "parallel_tool_calls": (True,),
+               "strict_tool_choice": ()}
 
 CAPABILITIES = (
     Capability(Weights, "--model", {"formats": ("gguf",)}, Evidence.probe("identify")),

@@ -1,13 +1,13 @@
 """The closed schema of the tool fields and of the calls an assistant message carries (ARCHITECTURE.md section 7).
 
-`tools`, `tool_choice` and `parallel_tool_calls` become one `ToolCalls`. `strict: true` is refused: no run has
-observed an engine honour it; `false` or null asks for nothing and is dropped. The deprecated `functions` and
-`function_call` stay unknown fields.
+`tools`, `tool_choice` and `parallel_tool_calls` become one `ToolCalls`. Active strict functions keep their schemas
+until the selected release checks support. False or null requests no enforcement.
 """
 from __future__ import annotations
 
 from ..core.primitives import ToolCalls
 from .rejection import json_names, reject
+from .tool_schema import check_parameters
 
 TOOL_FIELD_NAMES = ("tools", "tool_choice", "parallel_tool_calls")
 TOOL_TYPE = "function"                  # the only kind of tool definition accepted
@@ -31,7 +31,23 @@ def tool_calls(body: dict) -> ToolCalls | None:
         raise reject(given[0], "requires tools")
     tools = _tools(body["tools"])
     names = [tool["function"]["name"] for tool in tools]
-    return ToolCalls(tools, _choice(body.get("tool_choice"), names), _parallel(body.get("parallel_tool_calls")))
+    calls = ToolCalls(tools, _choice(body.get("tool_choice"), names), _parallel(body.get("parallel_tool_calls")))
+    if calls.strict_names():
+        _check_strict(tools, names)
+    return calls
+
+
+def _check_strict(tools: tuple[dict, ...], names: list[str]) -> None:
+    if len(set(names)) != len(names):
+        raise reject("tools", "strict calls require unique function names")
+    functions = ((index, tool["function"]) for index, tool in enumerate(tools))
+    for index, function in functions:
+        _check_function(index, function)
+
+
+def _check_function(index: int, function: dict) -> None:
+    if function.get("strict"):
+        check_parameters(f"tools[{index}].function.parameters", function.get("parameters"))
 
 
 def _tools(value: object) -> tuple[dict, ...]:
@@ -52,7 +68,7 @@ def _tool(where: str, tool: object) -> dict:
     if wrong:
         raise reject(f"{where}.function.{wrong[0]}", f"must be {json_names(OPTIONAL_FUNCTION_TYPES[wrong[0]])}")
     if function.get("strict"):
-        raise reject(f"{where}.function.strict", "true is not supported: no engine run has shown it honoured")
+        return tool
     return {**tool, "function": {key: value for key, value in function.items() if key != "strict"}}
 
 

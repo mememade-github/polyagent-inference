@@ -8,7 +8,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## API
 
-- [api/chat-completions.md](api/chat-completions.md) covers [the scope of other endpoints](api/chat-completions.md#scope-of-other-endpoints) and what the gateway accepts and refuses (the `developer` role per engine, a JSON schema sent as given, text parts joined and why, `store`), how a stream that did not complete ends, the tool choices each bundled profile honours, `logprobs` and `n` per engine, image parts (a `data:` URL with a base64 payload), the 429 beyond a profile's requests with images in flight, how engine refusals are returned.
+- [api/chat-completions.md](api/chat-completions.md) covers [the scope of other endpoints](api/chat-completions.md#scope-of-other-endpoints) and what the gateway accepts and refuses (the `developer` role per engine, a JSON schema sent as given, text parts joined and why, `store`), how a stream that did not complete ends, [strict function arguments](api/chat-completions.md#strict-function-arguments), the tool choices each bundled profile honours, `logprobs` and `n` per engine, image parts (a `data:` URL with a base64 payload), the 429 beyond a profile's requests with images in flight, how engine refusals are returned.
 
 ## Engines
 

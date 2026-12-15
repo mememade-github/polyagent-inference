@@ -22,6 +22,8 @@ with other services. The dedicated profiles serve text, text with MTP
 speculative decoding, or text and images. The [Basalt v0.7.3 text profile](REFERENCE.md#basalt-on-one-rtx-5090)
 uses DFlash 2 and an optional answer grammar with a separate Qwen4 pack on a
 dedicated RTX 5090. Switch off the grammar for tool calls or JSON output.
+For [strict tool arguments](knowledge/api/chat-completions.md#strict-function-arguments),
+check the profile's `strict_tool_choice` and `parallel_tool_calls` limits together.
 The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).

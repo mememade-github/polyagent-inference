@@ -61,12 +61,15 @@ def fields_problem(limits: Mapping[str, object], primitive) -> str | None:
 
 def tool_calls_problem(limits: Mapping[str, object], primitive: ToolCalls) -> str | None:
     """Limit keys: "tool_choice", the tool choice kinds the engine honours; "parallel_tool_calls", the values it
-    honours. Nothing is checked when the tool choice is `none`, because then nothing is sent."""
+    honours; "strict_tool_choice", choices with native argument constraints. With tool choice `none` the gateway
+    sends no tool fields."""
     if not primitive.acts():
         return None
     kind = primitive.choice_kind()
     if kind not in limits["tool_choice"]:
         return f"tool_choice {kind} is not honoured (honoured: {', '.join(limits['tool_choice'])})"
+    if primitive.strict_names() and kind not in limits.get("strict_tool_choice", ()):
+        return f"strict tool arguments are not declared for tool_choice {kind}"
     if primitive.parallel is not None and primitive.parallel not in limits["parallel_tool_calls"]:
         return f"parallel_tool_calls {str(primitive.parallel).lower()} is not honoured"
     return None

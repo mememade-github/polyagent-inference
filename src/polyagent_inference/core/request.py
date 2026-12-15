@@ -7,7 +7,7 @@ from itertools import product
 
 from .engine import ChatRequest, Engine, Lowering, Unsupported
 from .plan import Candidate, Plan, RequestRejected, normalize_phase
-from .primitives import SAMPLING_FIELDS, Primitive, Sampling, TokenMask
+from .primitives import SAMPLING_FIELDS, Primitive, Sampling, TokenMask, ToolCalls
 from .technique import Guarantee, Policy, Realization
 
 
@@ -32,6 +32,8 @@ class Part:
         entry = {"field": name, "primitive": type(self.primitive).__name__}
         if not self.primitive.acts():
             return {**entry, "sent": False}
+        if isinstance(self.primitive, ToolCalls) and (names := self.primitive.strict_names()):
+            entry["strict"] = list(names)
         return {**entry, "via": self.lowering.capability.via}
 
     def mask_order(self) -> dict:

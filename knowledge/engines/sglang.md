@@ -11,6 +11,7 @@ The SGLang adapter serves one release, v1.0.0, and has been run only with Qwen2.
 
 | Option | Status | Basis |
 |---|---|---|
+| Strict function arguments | adopted | [Tool choice, parallel limits and comparison](../api/chat-completions.md#strict-function-arguments) |
 | `TokenMask` as `logit_bias` at −1e30, whole output, at most 100,000 entries | adopted | S2; probe `token_mask`; maps up to 100,000 entries accepted and binding |
 | Grammar `Constraint` through XGrammar (the default backend) | tried, not adopted | accepted with HTTP 200, clamped the negated class to ASCII and did not bind (section 13, S3 observations) |
 | Other grammar backends (`llguidance`, `outlines`; S3) | not tried | a launch with `--grammar-backend`, then the probe `constraint_script_grammar` |

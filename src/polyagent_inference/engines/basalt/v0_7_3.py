@@ -8,7 +8,8 @@ from ..common import BEFORE_MASK
 RELEASE = "0.7.3"
 QWEN4 = Evidence.doc("docs/models/qwen4-35b-a3b.md")
 SAMPLING = Evidence.doc("docs/configuration/sampling.md")
-TOOLS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,)}
+TOOLS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,),
+         "strict_tool_choice": ("auto", "required", "function")}
 REASONING = {"fields": ("effort",), "efforts": ("none", "low", "medium", "high", "xhigh", "max")}
 JSON_FORMATS = {"kinds": ("json_schema", "json_object"), "phases": ("answer",)}
 

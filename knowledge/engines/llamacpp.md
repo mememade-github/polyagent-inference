@@ -11,6 +11,7 @@ The llama.cpp adapter serves release b13043, the newest build tag with a server 
 
 | Option | Status | Basis |
 |---|---|---|
+| Strict function arguments | tried, not adopted | [The non-strict control also conformed](../api/chat-completions.md#enforcement-observed). |
 | `TokenMask` as `logit_bias` with `false` | adopted | L2; probe `token_mask` |
 | Grammar `Constraint` in GBNF | adopted | L3; probe `constraint_script_grammar` (forbidden characters 0) |
 | JSON schema through `response_format` | adopted | L1; probe `constraint_json_schema` |

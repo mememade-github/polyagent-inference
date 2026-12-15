@@ -89,7 +89,7 @@ def test_assistant_call_content_may_be_text():
 @pytest.mark.parametrize("fields, param", [
     ({"tools": []}, "tools"),
     ({"tools": [{"type": "code", "function": WEATHER["function"]}]}, "tools[0]"),
-    ({"tools": [{"type": "function", "function": {**WEATHER["function"], "strict": True}}]},
+    ({"tools": [{"type": "function", "function": {**WEATHER["function"], "strict": 1}}]},
      "tools[0].function.strict"),
     ({"tools": [{"type": "function", "function": {"description": "no name"}}]}, "tools[0].function"),
     ({"tools": [{"type": "function", "function": {"name": "f", "parameters": "{}"}}]}, "tools[0].function.parameters"),
@@ -155,7 +155,7 @@ def test_llamacpp_example_accepts_tools_through_the_chat_template(tmp_path, caps
     plan = example_plan(capsys, "example-chat", "--home", str(store.root), "--models-dir", str(store.models_dir))
     assert plan["caller_fields"]["tools"] == [{
         "via": "chat template", "evidence": "probe",
-        "limits": {"tool_choice": ["auto", "none"], "parallel_tool_calls": [True]}}]
+        "limits": {"tool_choice": ["auto", "none"], "parallel_tool_calls": [True], "strict_tool_choice": []}}]
 
 
 def test_family_without_a_declaration_refuses_tools_with_the_reason():
@@ -373,7 +373,7 @@ def test_reply_key_error_speaks_json():
     assert caught.value.reasons == ["messages[1].audio: must be null"]
 
 
-# `strict`: only true is refused; false and null are dropped.
+# A false or null strict flag requests no enforcement.
 
 @pytest.mark.parametrize("strict", [False, None])
 def test_strict_false_or_null_is_not_sent(strict):
@@ -398,3 +398,16 @@ def test_tool_choice_none_is_reported_as_not_sent():
 def test_plan_lists_the_incompatible_combination(sglang_plan):
     combination = sglang_plan["incompatible"][0]
     assert (combination["primitives"], combination["evidence"]) == ("Constraint with ToolCalls", "probe")
+
+
+def test_strict_requires_a_release_declaration(gateway, sent):
+    closed = {**WEATHER["function"]["parameters"], "additionalProperties": False}
+    tool = {"type": "function", "function": {**WEATHER["function"], "parameters": closed, "strict": True}}
+    reply = post(gateway, tools=[tool])
+    assert (reply.status, reply.body["error"]["code"], sent) == (400, "unsupported_field", [])
+
+
+def test_inactive_strict_is_not_offered_to_the_llama_template(gateway, sent):
+    tool = {"type": "function", "function": {**WEATHER["function"], "strict": True}}
+    post(gateway, tools=[tool], tool_choice="none", parallel_tool_calls=False)
+    assert not set(sent[0]).intersection({"tools", "tool_choice", "parallel_tool_calls"})

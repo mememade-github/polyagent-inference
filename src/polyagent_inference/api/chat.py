@@ -11,12 +11,14 @@ from typing import Generator, Iterable, Iterator, Mapping
 
 from ..core.engine import ChatRequest, Engine
 from ..core.plan import Plan, RequestRejected
+from ..core.primitives import ToolCalls
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
 from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, open_stream, request_json
 from .bounds import ImageSlots, ImagesInFlight, check_bounds, image_count
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
+from .tool_results import InvalidCall, ToolResults, checked_tools
 
 MESSAGE_CHARACTERS = 500
 COMPLETIONS_PATH = "/v1/chat/completions"
@@ -78,6 +80,10 @@ def engine_transport_failure(problem: Exception) -> Reply:
     return error_reply(ENGINE_FAILURE_STATUS, "engine_failure", [f"could not read the engine response: {problem}"])
 
 
+def invalid_call(problem: InvalidCall) -> Reply:
+    return error_reply(ENGINE_FAILURE_STATUS, "invalid_tool_call", [str(problem)], "tools")
+
+
 class Events:
     """A stream's server-sent events. Closing them also closes the engine response and releases the image slot,
     even if the caller left before the first event."""
@@ -103,6 +109,7 @@ class Prepared:
     wants_json: bool
     images: int
     caller_notes: tuple[dict, ...] = ()     # report entries about the request that no primitive carries
+    checked_tools: ToolCalls | None = None
 
     def header(self) -> dict:
         marks = [f"{entry['technique']}={entry.get('realization', 'off')}" for entry in self.resolution.applied]
@@ -175,7 +182,10 @@ class ChatService:
             return engine_transport_failure(problem)
         if status != OK_STATUS or not isinstance(raw, dict) or not raw.get("choices"):
             return engine_failure_reply(status, raw)
-        return self._answer(prepared, raw)
+        try:
+            return self._answer(prepared, raw)
+        except InvalidCall as problem:
+            return invalid_call(problem)
 
     def _send(self, prepared: Prepared) -> tuple[int, object]:
         with self._images.take(prepared.images):
@@ -184,6 +194,10 @@ class ChatService:
     def _answer(self, prepared: Prepared, raw: dict) -> Reply:
         payload = self.engine.read_response(raw)
         payload["model"] = self.name()
+        if prepared.checked_tools:
+            results = ToolResults(prepared.checked_tools)
+            results.collect(payload["choices"], "message")
+            results.check()
         outputs = ChoiceOutputs()
         outputs.collect(payload["choices"], "message")
         payload["polyagent"] = self._report(prepared, outputs)
@@ -227,7 +241,8 @@ class ChatService:
         request, notes = self._roles_for_engine(normalized.request)
         resolution, engine_body = self._resolver.resolve(normalized.caller, normalized.switched_off, request)
         wants_json = any(caller_field.name == "response_format" for caller_field in normalized.caller)
-        return Prepared(resolution, engine_body, wants_json, image_count(request.messages), notes)
+        return Prepared(resolution, engine_body, wants_json, image_count(request.messages), notes,
+                        checked_tools(resolution))
 
     def _roles_for_engine(self, request: ChatRequest) -> tuple[ChatRequest, tuple[dict, ...]]:
         """`developer` messages as `system` ones for a release that does not render them, with a report entry."""
@@ -252,11 +267,17 @@ class ChatService:
 
     def _events(self, response, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
         """Relay deltas per choice and release the engine response before telling the caller the stream ended."""
-        stream = EventStream(response)
+        try:
+            yield from self._relay(EventStream(response), prepared, held)
+        except InvalidCall as problem:
+            yield _event(invalid_call(problem).body)
+
+    def _relay(self, stream: EventStream, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
         outputs = ChoiceOutputs()
         last: dict = {}
+        chunks = ToolResults(prepared.checked_tools).checked_stream(stream) if prepared.checked_tools else stream
         with held:
-            for chunk in stream:
+            for chunk in chunks:
                 last = self._standard_chunk(chunk)
                 outputs.collect(last.get("choices", ()), "delta")
                 yield _event(last)

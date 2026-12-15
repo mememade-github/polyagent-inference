@@ -43,7 +43,8 @@ RENDERS_DEVELOPER = False
 
 # The `qwen` tool-call parser (S10); `parallel_tool_calls: false` is ignored with it (S11).
 TOOL_PARSER = {"--tool-call-parser": "qwen"}
-TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,)}
+TOOL_LIMITS = {"tool_choice": ("auto", "none", "required", "function"), "parallel_tool_calls": (True,),
+               "strict_tool_choice": ("auto", "required", "function")}
 
 CAPABILITIES = (
     # Launched and probed with a Qwen2 checkpoint only.
