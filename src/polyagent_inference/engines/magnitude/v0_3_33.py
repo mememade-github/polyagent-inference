@@ -38,5 +38,5 @@ INCOMPATIBLE = (
     Incompatible(frozenset({ToolCalls, Constraint}), "enabled tools conflict with grammar and JSON output",
                  Evidence.doc("inference/engine/chat/src/templates.rs")),
     Incompatible(frozenset({Reasoning, Constraint}), "a custom grammar can suppress requested reasoning",
-                 Evidence.probe("constraint_script_grammar"), _grammar_with_thinking),
+                 Evidence.probe("grammar_reasoning"), _grammar_with_thinking),
 )

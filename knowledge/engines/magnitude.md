@@ -29,13 +29,15 @@ The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses 
 
 `up --check-in-network` took 18 s to identify the native build and model. The first Korean completion then took 171.5 s. After `docker restart` and a fresh identification it took 176.8 s. Both finished with `stop`. Allow time for measurement, compilation and loading before sending live traffic. ICN reported 20,719,235,472 model bytes on the GPU and 774,553,600 in system memory. Two storage cost probes could not create `.lock` beside the read-only shards. ICN also logged failed catalog lookups on the isolated network. Neither blocked local generation.
 
-Missing and incorrect tokens returned 401 on model listings, chat, hardware, local models and instances. `/health` was public on the private network. `/` and `/rpc` returned 404. The web application is outside this launch. Keep the engine isolated even with authentication.
+Missing and incorrect tokens returned 401 on model listings, chat, hardware, local models and instances. `/health` was public on the private network. `/` and `/rpc` returned 404. The image identifies the packaged distribution. The health check identifies the native ICN build inside it. The web application is outside this launch. The deployed token did not appear in `plan`, `render`, `probe`, startup output or the sampled engine and gateway logs. A search of `/data` and `/tmp` after generation found no literal prompt marker, Korean instruction fragment or Korean answer fragment. This plaintext check cannot exclude encoded data or prove non-retention. Keep the engine isolated even with authentication.
 
-`probe` verified build, primary path, context, drafter setting, reasoning, grammar, JSON object and tool choices. For `ヅㄱ丂` the unguarded answer contained two banned letters and the guarded one zero, retaining `ㄱ`. None of those characters has a single-token entry. A permitted Hangul word survived. With high reasoning and a custom grammar the measured reasoning field fell from 254 characters to zero on the same copy request. The [adapter](../../src/polyagent_inference/engines/magnitude/v0_3_33.py) rejects that combination. Active tools with grammar or JSON output returned native HTTP 400. A named or required call emitted `/wrong/FAIL.ini` despite the strict path pattern. The gateway rejects strict functions before generation even with the guard off.
+`probe` verified build, primary path, context, drafter setting, reasoning, grammar, JSON object and tool choices. For `ヅㄱ丂` the unguarded answer contained two banned letters and the guarded one zero, retaining `ㄱ`. No token in the primary shard’s decoded vocabulary contains any of the three full UTF-8 sequences (`e38385`, `e384b1` and `e4b882`). This establishes that the copies crossed token boundaries. The native API did not report the sampled token IDs. A permitted Hangul word survived. With high reasoning and a custom grammar the measured reasoning field fell from 254 characters to zero on the same copy request. The [adapter](../../src/polyagent_inference/engines/magnitude/v0_3_33.py) rejects that combination. Active tools with grammar or JSON output returned native HTTP 400. A named or required call emitted `/wrong/FAIL.ini` despite the strict path pattern. The gateway rejects strict functions before generation even with the guard off.
 
 The template endpoint placed leading developer text in the system block and projected mid-conversation instructions into user messages. The gateway reports the leading conversion and rejects later instructions. On the restarted engine regular and streamed Korean replies contained `푸른 하늘`. Both paths handled tool results, explicit `none` and serial calls. With the same two-city prompt, serial mode produced one call and its parallel control two.
 
-Under 16 outstanding streams the next native request returned 503 with `Retry-After: 1`. The gateway returned 502 `engine_failure` without that hint. Bound client concurrency and back off on transient failures. After disconnection a new wave of 16 returned 200. An early stream close on either route released capacity.
+When 16 native streams were outstanding, the next native request returned 503 with `Retry-After: 1`. The gateway returned 502 `engine_failure` without that hint. Bound client concurrency and back off on transient failures. After those streams closed, 16 new short native requests returned 200. A single early close on each route was followed by a successful request. The gateway maps both saturation and other upstream failures to 502, so clients cannot reliably distinguish them by status.
+
+A separate gateway saturation test read data from all 16 active SSE responses and verified overload on both routes. After one stream closed, an immediate replacement received 502. A retry succeeded 189 ms after closure and both routes again reported saturation. After all 16 closed, the gateway admitted another 16 simultaneous streams. Once those closed, ordinary requests on both routes returned 200. The observed recovery time is a single trial.
 
 ### Matched dedicated text workloads
 
@@ -57,7 +59,19 @@ All measured levels met the 1 s / 50 ms bound with no failed streams. The separa
 
 Sampled maxima during load and evaluation use `nvidia-smi` for the whole card and `docker stats` for the engine container. The container figure excludes some cache. Block I/O is cumulative since container start and depends on the host cache. These are observations for capacity planning, insufficient to size a smaller machine.
 
-`evaluate --concurrency 8 --max-tokens 128 --without script_guard` used the same decoding controls. All 500 questions completed for each profile. Two Basalt answers reached the limit and could not be parsed. Only vLLM was correct on 41 paired questions against Magnitude, only Magnitude on 27 (McNemar p=0.114). The comparison does not establish equivalence. Basalt and vLLM each answered 42 correctly that the other missed.
+`evaluate --concurrency 8 --max-tokens 128 --without script_guard` used the same decoding controls. All 500 questions completed for each profile. Two Basalt answers reached the limit and could not be parsed. Only vLLM was correct on 41 paired questions against Magnitude, only Magnitude on 27 (McNemar p=0.114). The comparison does not establish equivalence. Keep the [4,096-token results](basalt.md#earlier-api-checks-2026-12-12) separate. Those evaluations used concurrency 16 and a reasoning budget, unlike this 128-token direct-answer comparison. Basalt and vLLM each answered 42 correctly that the other missed.
+
+### Guarded operating points
+
+Use each profile's own operating point for capacity planning. The earlier [vLLM and Basalt sweeps](basalt.md#choosing-between-dedicated-text-profiles) used 192 requests per level, up to 512 tokens and a requested 256-token reasoning budget. The vLLM figure below includes the tail rule. Magnitude uses the same bundled prompts with reasoning off because its custom grammar conflicts with thinking.
+
+| Dedicated profile | Concurrent clients | Output tokens/s |
+|---|---:|---:|
+| vLLM, round 13 | 48 | 2,722 / 2,734 |
+| Basalt, DFlash 2 | 28 | 2,202 / 2,215 |
+| Magnitude, no drafter | 16 | 1,053 |
+
+On Magnitude, `measure --concurrency 16 --requests 192 --max-tokens 512` used the bundled settings with one 16-request warm-up. At the admission ceiling, first-token p99 was 166 ms and time per output token p99 was 15.3 ms. No stream failed and no answer contained a banned letter according to the gateway. 59 answers reached the token limit. This single run does not measure sustained capacity beyond 16.
 
 ## Sources
 

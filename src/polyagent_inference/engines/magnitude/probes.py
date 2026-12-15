@@ -45,12 +45,26 @@ def reasoning(target: ProbeTarget) -> ProbeResult:
     return ProbeResult("reasoning", passed, f"reasoning characters, none/high={counts}")
 
 
+def _grammar_pair(target: ProbeTarget, effort: str, banned) -> tuple[dict, dict]:
+    grammar = {"type": "grammar", "grammar": gbnf_outside(banned)}
+    control = _message(target, SPLIT_LETTERS_PROMPT, effort)
+    limited = _message(target, SPLIT_LETTERS_PROMPT, effort, response_format=grammar)
+    return control, limited
+
+
 def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
-    letters = guarded_letters(allow=("hangul", "latin", "greek"))
-    grammar = {"type": "grammar", "grammar": gbnf_outside(letters.banned)}
-    control = _message(target, SPLIT_LETTERS_PROMPT, "none")
-    limited = _message(target, SPLIT_LETTERS_PROMPT, "none", response_format=grammar)
-    return split_letters_result(control["content"], limited["content"], letters.banned)
+    banned = guarded_letters(allow=("hangul", "latin", "greek")).banned
+    control, limited = _grammar_pair(target, "none", banned)
+    return split_letters_result(control["content"], limited["content"], banned)
+
+
+def grammar_reasoning(target: ProbeTarget) -> ProbeResult:
+    """Repeat the same request with thinking enabled to check the declared conflict."""
+    banned = guarded_letters(allow=("hangul", "latin", "greek")).banned
+    control, limited = _grammar_pair(target, "high", banned)
+    before, after = (len(message.get("reasoning_content") or "") for message in (control, limited))
+    passed = before > 0 and after == 0 and bool(limited.get("content"))
+    return ProbeResult("grammar_reasoning", passed, f"high effort reasoning characters {before} -> {after}")
 
 
 def json_object(target: ProbeTarget) -> ProbeResult:
@@ -65,6 +79,7 @@ def json_object(target: ProbeTarget) -> ProbeResult:
 
 TOOLS = ToolProbes(release.MODEL)
 PROBES = {check.__name__: guarded(check.__name__, check) for check in (
-    identify, capacity, reasoning, constraint_script_grammar, json_object, TOOLS.tool_calls, TOOLS.tool_choice_required,
+    identify, capacity, reasoning, constraint_script_grammar, grammar_reasoning, json_object,
+    TOOLS.tool_calls, TOOLS.tool_choice_required,
     TOOLS.tool_choice_function, TOOLS.parallel_tool_calls_false,
 )}
