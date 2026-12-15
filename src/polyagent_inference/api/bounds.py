@@ -10,18 +10,26 @@ from ..core.plan import Plan, RequestRejected
 from ..core.primitives import Choices
 from ..core.request import CallerField
 from .images import is_image
+from .rejection import reject
 
 CODE = "unsupported_field"
 
 
-def check_bounds(messages: Sequence[Mapping[str, object]], caller: Sequence[CallerField], plan: Plan) -> None:
-    _check_images(image_count(messages), plan)
+def check_bounds(messages: Sequence[Mapping[str, object]], caller: Sequence[CallerField], plan: Plan) -> int:
+    """Return the number of images for the in-flight reservation."""
+    images = [(i, j, part["image_url"]) for i, message in enumerate(messages)
+              if isinstance(message.get("content"), list)
+              for j, part in enumerate(message["content"]) if is_image(part)]
+    _check_images(len(images), plan)
+    for i, j, image in images:
+        _check_detail(image, plan.image_input.details, f"messages[{i}].content[{j}].image_url.detail")
     _check_choices(caller, plan.profile.serving["parallel"])
+    return len(images)
 
 
-def image_count(messages: Sequence[Mapping[str, object]]) -> int:
-    parts = [part for message in messages if isinstance(message.get("content"), list) for part in message["content"]]
-    return sum(1 for part in parts if is_image(part))
+def _check_detail(image: dict, modes: tuple[str, ...], where: str) -> None:
+    if "detail" in image and image["detail"] not in modes:
+        raise reject(where, f"unsupported image detail for this profile (accepted: {', '.join(modes)})")
 
 
 def _check_images(count: int, plan: Plan) -> None:

@@ -5,7 +5,7 @@ The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/mod
 ## Premises
 
 - The round-16, Basalt and strict tool runs ([../operations/measurement.md](../operations/measurement.md)): `src/polyagent_inference/api/normalize.py` and `api/tools.py` (what is accepted), `api/chat.py` (how engine answers are returned). The design is ARCHITECTURE.md sections 4.4, 5, 7 and 8.
-- Whether an accepted field reaches a given engine is decided per profile by the plan (`GET /polyagent/plan` lists the accepted caller fields with their limits; `caller_fields.tools` names the tool choices honoured).
+- Whether an accepted field reaches a given engine is decided per profile by the plan (`GET /polyagent/plan` lists the accepted caller fields with their limits; `caller_fields.tools` names the tool choices honoured and `image_input.detail` lists accepted image detail modes on vision profiles).
 
 ## What the gateway accepts today
 
@@ -84,7 +84,7 @@ Differences between engines pass through: `content` null or `""` beside calls, i
 | `n` above 1 on vLLM, llama.cpp and SGLang, up to the profile's `parallel` | adopted | probe `choices` on llama.cpp; engine requests (D30, S16, L17); llama.cpp refuses more than `--parallel` |
 | Image parts as `data:` URLs on a profile that opens image input | adopted | D27; only the vLLM build with Qwen4 declares it ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md)) |
 | Remote image addresses (`http`, `https`) | not tried | refused so that no engine fetches a caller's address (ARCHITECTURE.md section 11); would need a fetching design |
-| `detail` other than `auto` | tried, not adopted | the vLLM build gives the same prompt tokens for `low`, `high` and `auto` (D40), so accepting them would promise what no engine does |
+| `detail` other than `auto` | tried, not adopted | the vLLM build gives the same prompt tokens for `low`, `high` and `auto` (D40), which does not establish distinct detail levels for this release |
 | Video, audio and file parts | not tried | a run per engine showing it honoured; video worked on the vLLM build (D27) but no profile opens it |
 | Normalizing streamed `usage` and choice ids across engines | not tried | would change what the engine said (table above) |
 | Regular-expression or choice constraint (also the regex realization of `script_guard`) | not tried | `Constraint` kinds designed, not implemented (ARCHITECTURE.md section 5); llama.cpp b13043 has no regex field (L9) |

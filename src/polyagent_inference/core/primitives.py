@@ -239,6 +239,7 @@ class ImageInput(Primitive):
     per_prompt: int
     max_pixels: int
     in_flight: int
+    details: tuple[str, ...] = ()   # the selected release supplies these at launch
 
     def slots(self) -> frozenset[str]:
         return frozenset({"inputs.image"})

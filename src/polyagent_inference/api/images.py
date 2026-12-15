@@ -2,8 +2,7 @@
 
 An image arrives only inline, as a `data:` URL of a base64 PNG, JPEG or WebP: the engine never fetches an address a
 caller supplies. The gateway checks that the payload is base64 (its letters and padding) but does not decode the
-image; an engine that cannot read it refuses the request. `detail` is
-accepted only as `auto` until a run shows an engine honour another value.
+image; an engine that cannot read it refuses the request. The selected launch determines the available detail modes.
 """
 from __future__ import annotations
 
@@ -16,7 +15,6 @@ IMAGE_PART_KEYS = {"type", "image_url"}
 IMAGE_URL_KEYS = {"url", "detail"}
 DATA_URL_PREFIXES = tuple(f"data:image/{kind};base64," for kind in ("png", "jpeg", "webp"))
 REMOTE_PREFIXES = ("http://", "https://")
-DETAILS = ("auto",)
 BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
 
 
@@ -28,10 +26,10 @@ def checked_image_part(where: str, part: dict) -> dict:
     """The part as the engine gets it: unchanged."""
     image = part.get("image_url")
     if set(part) != IMAGE_PART_KEYS or not isinstance(image, dict) or set(image) - IMAGE_URL_KEYS:
-        raise reject(where, 'must be {"type": "image_url", "image_url": {"url": ..., "detail"?: "auto"}}')
+        raise reject(where, 'must be {"type": "image_url", "image_url": {"url": ..., "detail"?: string}}')
     _check_url(f"{where}.image_url.url", image.get("url"))
-    if image.get("detail", DETAILS[0]) not in DETAILS:
-        raise reject(f"{where}.image_url.detail", "only auto is accepted: no run has shown an engine honour another")
+    if "detail" in image and not isinstance(image["detail"], str):
+        raise reject(f"{where}.image_url.detail", "must be a string")
     return part
 
 

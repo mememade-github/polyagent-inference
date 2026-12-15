@@ -44,11 +44,12 @@ def _launch(plan: Plan, mount_source: Callable[[Mount], str]) -> dict:
 
 
 def _image_input(plan: Plan) -> dict | None:
-    """The profile's three image limits; None for a text-only launch."""
+    """Profile limits and the engine's detail modes. None for a text-only launch."""
     images = plan.image_input
     if images is None:
         return None
-    return {"per_prompt": images.per_prompt, "max_pixels": images.max_pixels, "in_flight": images.in_flight}
+    return {"per_prompt": images.per_prompt, "max_pixels": images.max_pixels, "in_flight": images.in_flight,
+            "detail": list(images.details)}
 
 
 def _technique(plan: Plan, name: str) -> dict:

@@ -99,5 +99,6 @@ PROBES = {"weights": "identify", "capacity": "capacity", "token_mask": "token_ma
 
 CAPABILITIES = capabilities(ReleaseData(
     FAMILIES, source, KV_CACHE_DTYPES, SPECULATIVE_METHODS, REASONING_EFFORTS, tuple(SAMPLING), REQUEST_LIMITS,
+    image_details=("auto",),   # D40: low and high did not change the image token count.
     grammar_dialects=("gbnf",), tool_limits=TOOL_LIMITS, tool_flags=TOOL_FLAGS, logprobs_taken=LOGPROBS_TAKEN,
     probes=PROBES))

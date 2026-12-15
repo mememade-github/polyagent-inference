@@ -200,6 +200,8 @@ def _lower_profile_primitive(run: Run, primitive: Primitive) -> None:
     if isinstance(result, Unsupported):
         run.reasons.extend(f"profile: {reason}" for reason in result.reasons)
         return
+    if isinstance(primitive, ImageInput):
+        run.image_input = replace(primitive, details=result.capability.limits.get("detail", ()))
     run.process_lowerings.append(result)
     run.settings.claim(result.launch.settings)
     run.taken.update(dict.fromkeys(primitive.slots(), "profile"))

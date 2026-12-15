@@ -15,7 +15,7 @@ from ..core.primitives import ToolCalls
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
 from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, open_stream, request_json
-from .bounds import ImageSlots, ImagesInFlight, check_bounds, image_count
+from .bounds import ImageSlots, ImagesInFlight, check_bounds
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
 from .tool_results import InvalidCall, ToolResults, checked_tools
@@ -237,12 +237,11 @@ class ChatService:
 
     def _prepare(self, body: object) -> Prepared:
         normalized = normalize(body)
-        check_bounds(normalized.request.messages, normalized.caller, self.plan)
+        images = check_bounds(normalized.request.messages, normalized.caller, self.plan)
         request, notes = self._roles_for_engine(normalized.request)
         resolution, engine_body = self._resolver.resolve(normalized.caller, normalized.switched_off, request)
         wants_json = any(caller_field.name == "response_format" for caller_field in normalized.caller)
-        return Prepared(resolution, engine_body, wants_json, image_count(request.messages), notes,
-                        checked_tools(resolution))
+        return Prepared(resolution, engine_body, wants_json, images, notes, checked_tools(resolution))
 
     def _roles_for_engine(self, request: ChatRequest) -> tuple[ChatRequest, tuple[dict, ...]]:
         """`developer` messages as `system` ones for a release that does not render them, with a report entry."""

@@ -74,7 +74,7 @@ def test_jpeg_and_webp_data_urls_are_accepted(url):
     ({"url": "data:image/png;base64,http://169.254.169.254/a"}, "messages[0].content[0].image_url.url"),
     ({"url": "data:image/png;base64,iVBORw0KGgo"}, "messages[0].content[0].image_url.url"),
     ({"url": "data:image/png;base64,<<<>>>=="}, "messages[0].content[0].image_url.url"),
-    ({"url": PNG_URL, "detail": "high"}, "messages[0].content[0].image_url.detail"),
+    ({"url": PNG_URL, "detail": 1}, "messages[0].content[0].image_url.detail"),
     ({"url": PNG_URL, "size": 1}, "messages[0].content[0]"),
 ])
 def test_refused_image_part(image_url, param):
@@ -168,7 +168,7 @@ def test_launch_without_image_input_stays_text_only(tmp_path):
 
 def test_plan_shows_the_image_input(tmp_path):
     plan = vllm_plan(tmp_path, IMAGES)
-    assert describe(plan, VLLM(BUILD))["image_input"] == IMAGES
+    assert describe(plan, VLLM(BUILD))["image_input"] == {**IMAGES, "detail": ["auto"]}
 
 
 def test_text_only_plan_shows_no_image_input(tmp_path):
@@ -228,6 +228,19 @@ def post(gateway, *parts):
 def test_image_parts_reach_the_engine_unchanged(tmp_path, sent):
     post(gateway_of(vllm_plan(tmp_path, IMAGES)), IMAGE, TEXT)
     assert sent[0]["messages"][0]["content"] == [IMAGE, TEXT]
+
+
+@pytest.mark.parametrize("detail", ["low", "high"])
+def test_release_refuses_detail_modes_it_ignores(tmp_path, sent, detail):
+    part = {"type": "image_url", "image_url": {"url": PNG_URL, "detail": detail}}
+    reply = post(gateway_of(vllm_plan(tmp_path, IMAGES)), TEXT, part)
+    assert (reply.status, reply.body["error"]["param"], sent) == (400, "messages[0].content[1].image_url.detail", [])
+
+
+def test_auto_detail_reaches_the_engine(tmp_path, sent):
+    part = {"type": "image_url", "image_url": {"url": PNG_URL, "detail": "auto"}}
+    post(gateway_of(vllm_plan(tmp_path, IMAGES)), part)
+    assert sent[0]["messages"][0]["content"] == [part]
 
 
 def test_more_images_than_the_profile_allows_are_refused_before_the_engine(tmp_path, sent):

@@ -36,6 +36,7 @@ class ReleaseData:
     sampling_fields: tuple[str, ...]
     request_limits: Mapping[str, int]           # engine request field -> most entries the engine takes
     logprobs_taken: str                         # where the returned log-probabilities are read, relative to a mask
+    image_details: tuple[str, ...] = ()
     grammar_dialects: tuple[str, ...] = ()      # dialects `structured_outputs.grammar` is known to accept
     tool_limits: Mapping[str, object] = field(default_factory=dict)   # tool choices and parallel-call values honoured
     tool_flags: Mapping[str, str] = field(default_factory=dict)       # "auto_tool_choice", "tool_call_parser" flags
@@ -82,7 +83,8 @@ def _image_input(data: ReleaseData) -> tuple[Capability, ...]:
     if not families:
         return ()
     evidence = data.evidence("image_input", "config/multimodal.py")
-    return (Capability(ImageInput, "--limit-mm-per-prompt, --mm-processor-kwargs", {}, evidence, families=families),)
+    return (Capability(ImageInput, "--limit-mm-per-prompt, --mm-processor-kwargs",
+                       {"detail": data.image_details}, evidence, families=families),)
 
 
 def capabilities(data: ReleaseData) -> tuple[Capability, ...]:
