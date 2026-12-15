@@ -267,11 +267,16 @@ def _token_bias(body: dict) -> list[CallerField]:
     low, high = BIAS_RANGE
     if not isinstance(raw, dict) or not all(_is_number(value) and low <= value <= high for value in raw.values()):
         raise reject("logit_bias", f"must map token ids to numbers from {low} to {high}")
-    bias = TokenBias(tuple(sorted((_token_id(token), float(value)) for token, value in raw.items())))
+    entries = {_token_id(token): float(value) for token, value in raw.items()}
+    if len(entries) != len(raw):
+        raise reject("logit_bias", "multiple keys identify the same token")
+    bias = TokenBias(tuple(sorted(entries.items())))
     return [CallerField("logit_bias", bias)] if bias.bias else []
 
 
 def _token_id(token: str) -> int:
+    if not token.isascii() or not token.isdecimal():
+        raise reject("logit_bias", "keys must be non-negative decimal token ids")
     try:
         return int(token)
     except ValueError:

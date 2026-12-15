@@ -269,6 +269,17 @@ def test_usage_chunk_requires_a_stream(gateway, sent):
     assert (reply.status, reply.body["error"]["param"], sent) == (400, "stream_options.include_usage", [])
 
 
+@pytest.mark.parametrize("bias", [{"01": 4, "1": -30}, {"-1": 1}, {"1_2": 7}, {" 3": 2}])
+def test_ambiguous_or_invalid_token_ids_never_reach_an_adapter(gateway, sent, bias):
+    reply = post(gateway, {"logit_bias": bias})
+    assert (reply.status, reply.body["error"]["param"], sent) == (400, "logit_bias", [])
+
+
+def test_a_unique_decimal_token_id_is_normalized_once(gateway, sent):
+    post(gateway, {"logit_bias": {"002": -30}})
+    assert [2, -30] in sent[0]["logit_bias"]
+
+
 def test_store_true_is_refused_because_nothing_is_stored(gateway, sent):
     reply = post(gateway, {"store": True})
     assert (reply.status, reply.body["error"]["param"], "nothing is stored" in reply.body["error"]["message"]) == (
