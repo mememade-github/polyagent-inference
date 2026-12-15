@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Callable, ClassVar, Mapping, Sequence
 
 from .primitives import Primitive, has_phase
@@ -23,6 +24,13 @@ class Evidence:
         return Evidence("probe", ref)
 
 
+class OutputCoverage(Enum):
+    """Unit constrained throughout the phase, including any generated tool arguments."""
+
+    TOKENS = "emitted tokens"
+    CHARACTERS = "emitted characters"
+
+
 @dataclass(frozen=True)
 class Capability:
     """One mechanism by which an engine release carries a primitive.
@@ -39,6 +47,7 @@ class Capability:
     families: frozenset[str] | None = None                 # None: every model family
     settings: Mapping[str, object] = field(default_factory=dict)   # launch settings this declaration needs
     variant: str = ""                  # tells apart declarations of one mechanism, e.g. under another launch setting
+    coverage: OutputCoverage | None = None
 
     def label(self) -> str:
         """The mechanism as reasons and plans name it: `via`, and the variant when there is one."""

@@ -18,7 +18,7 @@
 | GBNF for either list on engines without a mask | adopted | [Basalt v0.7.3](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |
 | Regex or a custom grammar allowing Han only in glosses or reasoning | not tried | Compile for the pinned backend and generate against the real vocabulary. Include compatibility forms, Cyrillic, supplementary Han (Extension B), split bytes and the transition out of reasoning. Check JSON and tool conflicts before replacing the mask. |
 | The first `allow` tail rule | tried, not adopted | left 125 Hangul syllables and 29 of the 94 compatibility jamo unspellable on the Qwen4 vocabulary; replaced by the rule of section 4.3 |
-| GBNF fallback after a mask (`forbid` only) | adopted | the fallback realization when the mask does not resolve; passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build; did not bind on SGLang v1.0.0 ([../engines/sglang.md](../engines/sglang.md)) |
+| GBNF when a `forbid` mask cannot be planned | adopted | Passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build. It did not bind on [SGLang v1.0.0](../engines/sglang.md). Switching away from a planned mask requires equivalent coverage (ARCHITECTURE.md section 4.6). |
 | The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on both vocabularies with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
 | Banning, after a shared tail, only the tokens that complete a banned letter | not tried | set aside in design because it leaves the model free to enter tails only banned letters complete, which the decoder ends as U+FFFD; deciding it would need the round-11 leak run with it, counting banned letters and U+FFFD |
 | `logit_bias` on vLLM | not tried | at most 1024 entries, clamped to ±100, `SOFT` (D4) |
@@ -28,6 +28,14 @@
 The regular-expression realization: [../api/chat-completions.md](../api/chat-completions.md).
 
 ## Results
+
+### What a zero count means for tools
+
+The gateway counts letters in generated content and argument strings. Check any required exact value after assembling the complete call by choice and tool index and decoding its JSON once. A zero count can accompany a changed value, a literal escape sequence, or an unchanged value represented with JSON escapes. See [llama.cpp](../engines/llamacpp.md#guard-and-tool-arguments) and [Basalt](../engines/basalt.md#guard-and-tool-composition).
+
+The [2026-12-15 MTP run](../operations/measurement.md#runs-cited-by-the-wiki) used `qwen4-rtx5090-dedicated-mtp-chat` with temperature 0, reasoning off, and `Call search_web with exactly this query, verbatim: X`. For `東京`, `大阪城` and `北京烤鸭` the mask yielded `[Tokyo]`, `Osaka Castle` and the literal characters `\u5317\u4eac\u70e4\u9e2d` after decoding. Every count was zero. With the mask off all three values matched the originals. The ordinary and streamed calls agreed. With MTP the byte-path probe found eight banned letters without the tail rule and zero with it in each mode, retaining the jamo. In another request with two choices at temperature 0.1 the first two log-probability alternatives included `中` for both choices while both output counts were zero. Both streamed choices finished before `[DONE]`.
+
+### Earlier comparisons
 
 The [marker preparation run](../operations/measurement.md#runs-cited-by-the-wiki) on the dedicated vLLM profile produced open and close marker IDs 248068 and 248069. All 19 probes passed, including answer-phase and byte-path masks. At temperature zero with reasoning off, the gateway copy request for `ヅㄱ丂` returned that text with two banned letters when the guard was disabled and `DUZZ` with zero when enabled. The enabled guard removed the banned letters and the model changed the answer.
 

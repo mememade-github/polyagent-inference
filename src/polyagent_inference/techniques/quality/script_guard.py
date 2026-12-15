@@ -273,6 +273,10 @@ class ScriptGuard(Technique):
     domain = Domain.QUALITY
     scope = Scope.REQUEST
 
+    def interchangeable(self, first, other) -> bool:
+        # Both are generated from the same Letters. The release must also cover the same unit.
+        return {type(first), type(other)} == {TokenMask, Constraint}
+
     @dataclass(frozen=True)
     class Params:
         forbid: tuple[str, ...] = ()

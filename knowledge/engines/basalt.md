@@ -24,6 +24,7 @@ For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](..
 | Suffix lookup with DFlash 2 | tried, not adopted | The default set `lookup=3`. Use `--suffix-draft 0` for the seven-draft bound (B4). |
 | Soft bias or a hard token mask | tried, not adopted | A direct `logit_bias` request got HTTP 400 even at one slot (B5). No mask mechanism was established. |
 | Optional answer grammar for [script_guard](../techniques/script-guard.md) | adopted | Blocks the tested split letters and preserves a split jamo. A grammar uses the format slot and excludes tools. |
+| GBNF with active tools or a union of the two grammars | tried, not adopted | [Handler and grammar checks](#guard-and-tool-composition) found a request conflict and a text branch that admits invalid calls. |
 | Guard policy `default` | tried, not adopted | In a [local request check](../operations/measurement.md#runs-cited-by-the-wiki) JSON displaced the grammar automatically but tools still failed. Keep `optional` so the caller explicitly disables the guard for either. |
 | MTP, one draft token | tried, not adopted | The adapter accepts it. At 16 and above it trailed DFlash 2. |
 | DFlash 2, seven draft tokens | adopted | Faster than drafting off on the guarded workload at 16, 28 and 40. |
@@ -124,6 +125,19 @@ These sweeps used the earlier image tag with the same engine release. Each row r
 - Direct requests (`combo`, `ram`) returned HTTP 200 for all six declared efforts. With a 64-token reasoning budget, `none` sampled zero reasoning tokens and each positive effort sampled 64. An unknown effort gave HTTP 400. A request using an unlisted Host got HTTP 403.
 - With the guard off, `tools` plus `response_format` under `auto` produced a parsed weather call on a tool prompt and a schema-bound answer on an explicit no-tool prompt. A generic animal question sometimes produced a search call. Required and named choices produced calls, including a named call with London as the argument when no location had been asked for. Tool probes assess structure. The gateway checked JSON only on the answer branch, in ordinary and streamed responses (`pilot44`, `release28`). With the guard active, the gateway refused both active tools and a JSON constraint.
 - A Compose launch with the guard removed (`no-guard`) passed ten probes including a specific HTTP 400 for a raw grammar request. The gateway switch `--without script_guard` for `measure` leaves the launch setting unchanged.
+
+### Guard and tool composition
+
+The [2026-12-15 GPU run](../operations/measurement.md#runs-cited-by-the-wiki) used the 28-slot profile with DFlash 2. The engine directly refused active tools with the operating GBNF (HTTP 400). It also refused a single bias entry. The gateway refused the tool and grammar combination before submission in both stream modes. A JSON schema collided separately with the grammar's format slot. With tool choice `none`, the guard stayed on and the server answered in Korean.
+
+With the guard explicitly off, temperature 0 and reasoning off, `Call search_web with exactly this query, verbatim: 東京` returned `東京` after one JSON decode, both with and without a response schema. Ordinary arguments contained the two letters. Streamed arguments used `\u6771\u4eac`, with the same decoded value and a final `[DONE]`. The raw counts were 2 and 0 respectively. An explicit no-tool prompt with the same schema returned the object with name `x` and count 7 in both modes. Required and named choices produced the expected search value. A follow-up with the matching tool ID was accepted but its answer omitted the requested result code.
+
+Two separate experiments isolated the handler and grammar. Neither of these ran model inference.
+
+- HTTP with the [release handler](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L1342-L1351), Qwen4 template, both grammar switches on, a byte tokenizer with control tokens and fixed engine output. Active tools plus explicit GBNF returned HTTP 400 before any submission. With native tools the prompt contained the weather tool description. With only a grammar allowing text or a literal weather call the parser still returned a call from the supplied tokens, but the prompt omitted the description. A parsed call alone cannot establish that the model saw the tool.
+- CPU grammar state from [v0.7.3](https://github.com/jesdga95/basalt/tree/v0.7.3/src/program/grammar), using the release test tool form. An experimental union of the operating profile's answer grammar and `tool_call_gbnf` for `weather(city: string)` accepted Korean text and rejected plain `東京`. It accepted `東京` in a call despite the guard. The text branch also admitted a call to `other` with `Tokyo` and the malformed string `<tool_call>garbage</tool_call>`. The tool grammar alone rejected both. This checks byte sequences. The Qwen4 parser distinguishes a control token from ordinary text with the same spelling.
+
+Any extension must keep the tool definitions in the prompt and enforce the selected tool schema at the call boundary. Check whether the character rule must also apply to arguments before choosing a grammar for that branch.
 
 ### Earlier API checks, 2026-12-12
 

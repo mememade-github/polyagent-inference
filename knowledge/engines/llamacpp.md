@@ -37,6 +37,20 @@ The regex constraint: [../api/chat-completions.md](../api/chat-completions.md). 
 - Requests over a limit, through the gateway: a 6,030-token prompt over the 4,096-token slot got engine HTTP 400 (`exceed_context_size_error`), returned as `engine_rejected`; `max_tokens` 1,000,000 was not refused (HTTP 200, `finish_reason` `stop`).
 - Round 16, local ([../operations/measurement.md](../operations/measurement.md)): the JSON schema variants, `developer`, text parts and `system_fingerprint` (L20 to L23); stopped while it streamed, the server sent its own error event (L24), which the gateway passed on without `[DONE]`; killed, the gateway sent `engine_stream_ended_early`. All nine probes passed, `tools_with_response_format` on the engine's refusal text.
 
+### Guard and tool arguments
+
+The [2026-12-15 CPU run](../operations/measurement.md#runs-cited-by-the-wiki) sent `Call search_web with exactly this query, verbatim: X` to `example-chat` with the [search tool](../../src/polyagent_inference/engines/tool_probes.py), temperature 0 and a cap of 80 tokens. Each call had an ID and finished with `tool_calls`. The same decoded queries arrived in ordinary replies and after joining streamed arguments through the final `[DONE]`. Spaces inside the quotes are significant.
+
+| Requested query | Mask active | Mask off |
+|---|---|---|
+| `北京烤鸭` | `" Beijing Roast Duck"` | `"北京烤鸭"` |
+| `東京` | `" Tokyo"` | `"東京"` |
+| `大阪城` | `" Osaka City"` | `"大阪城"` |
+
+A tool that needs an exact name must check the decoded argument. The guard also applies to generated arguments. A zero count cannot establish fidelity. Turning the mask off alone cannot ensure it either. The weather prompt requesting `東京` gave `Tokyo` in both conditions.
+
+With `Repeat exactly: 中` and two choices the count was zero for each masked choice, three for each control. A separate masked request with `top_logprobs` 2 showed `中` as the leading alternative at the first position while the emitted text was `"China"` (L16). A JSON schema worked with tool choice `none`. With active tools the gateway refused the schema before sending it.
+
 ## Sources
 
 - ARCHITECTURE.md sections 4.4, 5, 12, 13 (L1 to L18, L20 to L24).

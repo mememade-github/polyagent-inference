@@ -205,7 +205,7 @@ def resolve(**fields):
                         [TOOLS_WITH_CONSTRAINT])
     plan = Planner(engine, None, catalogue()).plan(profile(), MODEL)
     normalized = normalize(body(**fields))
-    return RequestResolver(plan, engine).resolve(normalized.caller, normalized.switched_off)
+    return RequestResolver(plan, engine).resolve(normalized.caller, normalized.switched_off, normalized.request)[0]
 
 
 def test_tools_are_reported_as_a_caller_field():

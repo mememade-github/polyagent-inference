@@ -97,7 +97,7 @@ def vllm_resolve(tmp_path, **fields):
     entries = ({"use": "sampling_preset", "params": {"task": "chat"}},)
     plan = Planner(VLLM(BUILD), thinker_store(tmp_path), catalogue_).plan(thinker_profile(*entries), THINKER)
     normalized = normalize({"model": "m", "messages": [{"role": "user", "content": "hi"}], **fields})
-    return RequestResolver(plan, VLLM(BUILD)).resolve(normalized.caller, normalized.switched_off)
+    return RequestResolver(plan, VLLM(BUILD)).resolve(normalized.caller, normalized.switched_off, normalized.request)[0]
 
 
 def test_choices_at_temperature_zero_are_refused_on_vllm(tmp_path):

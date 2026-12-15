@@ -136,3 +136,7 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <operation> | <subject>`; o
 ## [2026-12-14] ingest | Network helper directories
 
 - Added the [fresh store runs](operations/measurement.md#runs-cited-by-the-wiki) and [ownership requirements](operations/launch.md#results) for the store and its models directory.
+
+## [2026-12-15] ingest | Request combinations and the script guard
+
+- [Script guard](techniques/script-guard.md) records when a grammar can replace a mask. The [llama.cpp CPU run](engines/llamacpp.md#guard-and-tool-arguments) checks decoded queries. [Basalt](engines/basalt.md#guard-and-tool-composition) and [vLLM MTP](techniques/script-guard.md#what-a-zero-count-means-for-tools) show why the raw count cannot establish argument fidelity. [SGLang](engines/sglang.md#merged-bias-limit) covers overlaps at the adapter limit.

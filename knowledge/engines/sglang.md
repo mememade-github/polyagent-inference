@@ -44,6 +44,12 @@ Rounds 8 and 8b ([../operations/measurement.md](../operations/measurement.md)), 
 
 Round 16 ([../operations/measurement.md](../operations/measurement.md)), the gateway-audit tree: all ten probes passed, `tools_with_response_format` on the schema-bound answer without a call (S12). The JSON schema variants, `developer`, text parts and `system_fingerprint` (S20 to S23) straight to the engine and through the gateway, which sends a `developer` message as `system` on this release.
 
+### Merged bias limit
+
+The [2026-12-15 GPU run](../operations/measurement.md#runs-cited-by-the-wiki) used `example-sglang-chat`. The caller supplied 100,000 biases of +1. With all 28,227 mask IDs included, the merged map held 100,000 entries. Token 160 retained the mask value −1e30, and an unmasked entry kept +1. The gateway returned HTTP 200 with `"China"` for `Repeat exactly: 中`. Replacing one overlapping ID with a new ID produced 100,001 merged entries. The adapter rejected this combination with `unrealizable`, parameter `logit_bias`. This is the adapter's limit. The run did not send the larger map to the engine.
+
+In a separate request to copy `東京` into the `search_web` query at temperature 0, the decoded value was `" Tokyo"` with the mask and `"東京"` without it. Both ordinary and streamed calls showed that difference.
+
 ## Open questions
 
 - A cheaper mask route: sending 28,227 ids per request is the cost above; a launch-time mask would need the in-engine route.

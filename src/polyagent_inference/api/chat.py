@@ -224,9 +224,8 @@ class ChatService:
     def _prepare(self, body: object) -> Prepared:
         normalized = normalize(body)
         check_bounds(normalized.request.messages, normalized.caller, self.plan)
-        resolution = self._resolver.resolve(normalized.caller, normalized.switched_off)
         request, notes = self._roles_for_engine(normalized.request)
-        engine_body = self.engine.build_request(request, resolution.lowerings())
+        resolution, engine_body = self._resolver.resolve(normalized.caller, normalized.switched_off, request)
         wants_json = any(caller_field.name == "response_format" for caller_field in normalized.caller)
         return Prepared(resolution, engine_body, wants_json, image_count(request.messages), notes)
 

@@ -25,7 +25,7 @@ def resolver(engine=None, techniques=(PRESET, GUARD, STRICT)):
 
 def resolve(body: dict, chosen=None):
     normalized = normalize({"model": "fake-profile", "messages": MESSAGES, **body})
-    return (chosen or resolver()).resolve(normalized.caller, normalized.switched_off)
+    return (chosen or resolver()).resolve(normalized.caller, normalized.switched_off, normalized.request)[0]
 
 
 def rejection(body: dict, chosen=None) -> RequestRejected:
@@ -119,3 +119,12 @@ def test_reasoning_effort_must_be_a_string():
 
 def test_reasoning_effort_without_a_declared_mechanism_is_unsupported():
     assert rejection({"reasoning_effort": "low"}).code == "unsupported_field"
+
+
+@pytest.mark.parametrize("policy", [Policy.ENFORCE, Policy.OPTIONAL])
+def test_earlier_default_leaves_room_for_a_required_setting(policy):
+    sampling = Sampling((("temperature", 0.2),))
+    fixed = technique("fixed", [Realization("fixed", (sampling,), None)], policy)
+    choice = resolve({}, resolver(techniques=(PRESET, fixed)))
+    assert (choice.sampling["temperature"], choice.sampling["top_p"], applied(choice, "preset")["overridden"]) == (
+        {"value": 0.2, "from": "fixed"}, {"value": 0.9, "from": "preset"}, ["sampling.temperature"])

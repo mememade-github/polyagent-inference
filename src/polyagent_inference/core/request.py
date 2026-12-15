@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import product
 
-from .engine import Engine, Lowering, Unsupported
+from .engine import ChatRequest, Engine, Lowering, Unsupported
 from .plan import Candidate, Plan, RequestRejected, normalize_phase
 from .primitives import SAMPLING_FIELDS, Primitive, Sampling, TokenMask
 from .technique import Guarantee, Policy, Realization
@@ -118,27 +119,55 @@ def report_entry(name: str, realization: Realization, parts: list[Part], overrid
     return entry
 
 
+def _record_conflict(failure: RequestRejected, reasons: dict[str, None], params: set[str | None]) -> None:
+    """Only combination failures allow selection to continue."""
+    if failure.code != "unrealizable":
+        raise failure
+    reasons.update(dict.fromkeys(failure.reasons))
+    params.add(failure.param)
+
+
 class RequestResolver:
     def __init__(self, plan: Plan, engine: Engine):
         self.plan = plan
         self.engine = engine
         self._apply = {Policy.ENFORCE: self._enforce, Policy.OPTIONAL: self._optional, Policy.DEFAULT: self._default}
 
-    def resolve(self, caller: list[CallerField], switched_off: list[str]) -> Resolution:
-        state = RequestState()
-        for caller_field in caller:
-            self._claim_caller(state, caller_field)
+    def resolve(self, caller: list[CallerField], switched_off: list[str],
+                request: ChatRequest) -> tuple[Resolution, dict]:
+        """Try complete combinations in preference order. Building a body never sends it."""
+        fixed = [(item.name, self._caller_part(item)) for item in caller]
         self._check_switches(switched_off)
-        for name in self.plan.menu:
-            self._apply[self.plan.uses[name].policy](state, name, switched_off)
+        menus = [choices[:1] if name in switched_off else choices for name, choices in self.plan.menu.items()]
+        reasons = {}
+        params = set()
+        for candidates in product(*menus):
+            try:
+                result = self._combine(fixed, candidates, switched_off)
+                body = self.engine.build_request(request, result.lowerings())
+                return result, body
+            except RequestRejected as failure:
+                _record_conflict(failure, reasons, params)
+        raise RequestRejected("unrealizable", list(reasons), params.pop() if len(params) == 1 else None)
+
+    def _combine(self, fixed: list[tuple[str, Part]], candidates: tuple[Candidate, ...],
+                 switched_off: list[str]) -> Resolution:
+        state = RequestState()
+        for name, part in fixed:
+            state.add_caller(name, part)
+        # Preference follows profile order. Slot ownership goes to required settings before defaults.
+        for candidate in sorted(candidates, key=self._is_default):
+            policy = self.plan.uses[candidate.technique].policy
+            self._apply[policy](state, candidate, switched_off)
         self._check_combinations(state)
         state.report_sampling()
         state.report_callers()
         return state.resolution
 
-    # 1. The caller's fields become primitives and claim their slots.
+    def _is_default(self, candidate: Candidate) -> bool:
+        return self.plan.uses[candidate.technique].policy is Policy.DEFAULT
 
-    def _claim_caller(self, state: RequestState, caller_field: CallerField) -> None:
+    def _caller_part(self, caller_field: CallerField) -> Part:
         name = caller_field.name
         accepted = self.plan.caller_fields.get(name)
         if accepted is None:
@@ -149,7 +178,7 @@ class RequestResolver:
         lowering = self.engine.resolve(primitive, self.plan.model, caller_field.need, self.plan.settings)
         if isinstance(lowering, Unsupported):
             raise RequestRejected("unsupported_field", lowering.reasons, name)
-        state.add_caller(name, Part(primitive, lowering))
+        return Part(primitive, lowering)
 
     def _check_switches(self, switched_off: list[str]) -> None:
         optional = {name for name, use in self.plan.uses.items() if use.policy is Policy.OPTIONAL}
@@ -158,29 +187,21 @@ class RequestResolver:
             raise RequestRejected("unsupported_field", [f"technique {fixed[0]!r} cannot be switched off"],
                                   f"polyagent.techniques.{fixed[0]}")
 
-    # 2. An enforced technique takes its first menu entry that still fits.
-
-    def _optional(self, state: RequestState, name: str, switched_off: list[str]) -> None:
-        if name in switched_off:
-            state.resolution.applied.append({"technique": name, "switched_off": True})
-            state.resolution.gateway.extend(self.plan.menu[name][0].gateway)    # the control is measured alike
+    def _optional(self, state: RequestState, candidate: Candidate, switched_off: list[str]) -> None:
+        if candidate.technique in switched_off:
+            state.resolution.applied.append({"technique": candidate.technique, "switched_off": True})
+            state.resolution.gateway.extend(candidate.gateway)
             return
-        self._enforce(state, name, switched_off)
+        self._enforce(state, candidate, switched_off)
 
-    def _enforce(self, state: RequestState, name: str, switched_off: list[str]) -> None:
-        verdicts = [(candidate, self._problem(state, candidate)) for candidate in self.plan.menu[name]]
-        fitting = [candidate for candidate, problem in verdicts if problem is None]
-        if not fitting:
-            raise RequestRejected("unrealizable", [f"{name}: " + " | ".join(problem for _, problem in verdicts)])
-        chosen = fitting[0]
-        parts = [Part(primitive, lowering) for primitive, lowering in zip(chosen.primitives, chosen.lowerings)]
-        state.add_technique(report_entry(name, chosen.realization, parts), parts, chosen.gateway)
-
-    def _problem(self, state: RequestState, candidate: Candidate) -> str | None:
+    def _enforce(self, state: RequestState, candidate: Candidate, switched_off: list[str]) -> None:
         clash = sorted(candidate.slots() & state.taken_slots())
         if clash:
-            return f"{candidate.realization.name}: slot conflict on {', '.join(clash)}"
-        return None
+            reason = f"{candidate.technique}: {candidate.realization.name}: slot conflict on {', '.join(clash)}"
+            raise RequestRejected("unrealizable", [reason])
+        parts = [Part(primitive, lowering) for primitive, lowering in zip(candidate.primitives, candidate.lowerings)]
+        entry = report_entry(candidate.technique, candidate.realization, parts)
+        state.add_technique(entry, parts, candidate.gateway)
 
     def _check_combinations(self, state: RequestState) -> None:
         """A combination the engine declares it cannot carry is refused, never sent (section 4.4)."""
@@ -188,16 +209,13 @@ class RequestResolver:
         if problems:
             raise RequestRejected("unrealizable", problems)
 
-    # 3. A default technique fills only the slots the caller left empty.
-
-    def _default(self, state: RequestState, name: str, switched_off: list[str]) -> None:
-        candidate = self.plan.menu[name][0]
+    def _default(self, state: RequestState, candidate: Candidate, switched_off: list[str]) -> None:
         pairs = zip(candidate.primitives, candidate.lowerings)
         remaining = [self._remaining(state, Part(primitive, lowering), candidate) for primitive, lowering in pairs]
         parts = [part for part in remaining if part is not None]
         overridden = candidate.slots() & state.taken_slots()
         gateway = candidate.gateway if parts else ()
-        state.add_technique(report_entry(name, candidate.realization, parts, overridden), parts, gateway)
+        state.add_technique(report_entry(candidate.technique, candidate.realization, parts, overridden), parts, gateway)
 
     def _remaining(self, state: RequestState, part: Part, candidate: Candidate) -> Part | None:
         rest = part.primitive.without(state.taken_slots())

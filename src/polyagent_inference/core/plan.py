@@ -73,6 +73,29 @@ class Candidate:
     def settings(self) -> dict[str, object]:
         return {name: value for lowering in self.lowerings for name, value in lowering.launch.settings.items()}
 
+    def can_replace(self, preferred: Candidate, use: Use) -> bool:
+        """A technique offers alternatives for one purpose. Require the same delivered effects too."""
+        if self.realization.guarantee != preferred.realization.guarantee or self.gateway != preferred.gateway:
+            return False
+        if use.policy is Policy.DEFAULT and self.slots() != preferred.slots():
+            return False
+        if len(self.primitives) != len(preferred.primitives):
+            return False
+        return all(self._same_effect(preferred, index, use.technique) for index in range(len(self.primitives)))
+
+    def _same_effect(self, preferred: Candidate, index: int, technique: Technique) -> bool:
+        first, other = preferred.primitives[index], self.primitives[index]
+        if self.lowerings[index].guarantee != preferred.lowerings[index].guarantee:
+            return False
+        if first == other:
+            return True
+        if not technique.interchangeable(first, other):
+            return False
+        if not (has_phase(first) and has_phase(other) and first.phase == other.phase):
+            return False
+        coverage = self.lowerings[index].capability.coverage
+        return coverage is not None and coverage == preferred.lowerings[index].capability.coverage
+
 
 @dataclass(frozen=True)
 class Plan:

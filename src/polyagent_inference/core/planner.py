@@ -26,19 +26,20 @@ class RequestOptions:
     failures: list[str]
     kept: list[Candidate] = field(default_factory=list)
 
-    def claim_first(self, settings: LaunchSettings) -> None:
-        if self.candidates:
-            self._claim(self.candidates[0], settings)
+    def claim(self, ranks: slice, settings: LaunchSettings, use: Use) -> None:
+        for candidate in self.candidates[ranks]:
+            self._claim(candidate, settings, use)
 
-    def claim_fallbacks(self, settings: LaunchSettings) -> None:
-        for candidate in self.candidates[1:]:
-            self._claim(candidate, settings)
-
-    def _claim(self, candidate: Candidate, settings: LaunchSettings) -> None:
-        clash = settings.claim(candidate.settings())
+    def _claim(self, candidate: Candidate, settings: LaunchSettings, use: Use) -> None:
+        clash = settings.conflict(candidate.settings())
         if clash:
             self.failures.append(f"{candidate.realization.name}: {clash}")
             return
+        if self.kept and not candidate.can_replace(self.kept[0], use):
+            self.failures.append(f"{candidate.realization.name}: equivalent effects not established "
+                                 f"for {self.kept[0].realization.name}")
+            return
+        settings.claim(candidate.settings())
         self.kept.append(candidate)
 
 
@@ -359,12 +360,12 @@ def _as_lowering(capability: Capability) -> Lowering:
 # Step 9. Launch settings: first candidates, then caller fields, then the other candidates.
 
 def claim_launch_settings(run: Run) -> None:
-    for options in run.requests.values():
-        options.claim_first(run.settings)
+    for name, options in run.requests.items():
+        options.claim(slice(1), run.settings, run.uses[name])
     for name in run.usable_fields():
         _claim_field(run, name)
-    for options in run.requests.values():
-        options.claim_fallbacks(run.settings)
+    for name, options in run.requests.items():
+        options.claim(slice(1, None), run.settings, run.uses[name])
 
 
 def _claim_field(run: Run, name: str) -> None:

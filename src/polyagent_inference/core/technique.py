@@ -63,6 +63,10 @@ class Technique(ABC):
     policy: ClassVar[Policy] = Policy.ENFORCE     # the policy an entry gets when the profile writes none
     Params: ClassVar[type]
 
+    def interchangeable(self, first: Primitive, other: Primitive) -> bool:
+        """Whether different primitives from this use express the same intent, before engine limits."""
+        return False
+
     @abstractmethod
     def requires(self, params) -> frozenset:
         """Traits the model must have."""
