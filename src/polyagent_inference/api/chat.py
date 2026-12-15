@@ -14,7 +14,7 @@ from ..core.plan import Plan, RequestRejected
 from ..core.primitives import ToolCalls
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
-from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, open_stream, request_json
+from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, destination, open_stream, request_json
 from .bounds import ImageSlots, ImagesInFlight, check_bounds
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
@@ -164,7 +164,7 @@ class ChatService:
     def __init__(self, plan: Plan, engine: Engine, base_url: str):
         self.plan = plan
         self.engine = engine
-        self.url = base_url.rstrip("/") + COMPLETIONS_PATH
+        self.url = destination(base_url.rstrip("/") + COMPLETIONS_PATH, engine.bearer_env)
         self._resolver = RequestResolver(plan, engine)
         self._images = ImageSlots(plan.image_input.in_flight if plan.image_input else 0)
 

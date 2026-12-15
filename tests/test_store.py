@@ -498,3 +498,28 @@ def test_mismatched_download_leaves_no_file(mismatched_download):
 
 def test_mismatched_download_leaves_no_partial_file(mismatched_download):
     assert not mismatched_download.with_name(mismatched_download.name + ".part").exists()
+
+
+def test_split_fetch_checks_both_shards_and_repairs_only_the_corrupt_one(fetching):
+    first, second = "quant/first.gguf", "quant/second.gguf"
+    FakeHub.files.update({first: WEIGHTS, second: CONFIG})
+    split = ModelArtifact("split", "gguf", FOLDER.repo, FOLDER.revision, first, hashlib.sha256(WEIGHTS).hexdigest(),
+                          companions={second: hashlib.sha256(CONFIG).hexdigest()})
+    root = fetching.checkpoint_folder(split)
+    assert fetching.fetch(split) == root / first
+    assert fetched_files(root) == {first: WEIGHTS, second: CONFIG}
+    (root / second).write_bytes(NOTES)
+    FakeHub.seen.clear()
+    fetching.fetch(split)
+    assert [path for path, _, _ in file_requests()] == [f"/{FOLDER.repo}/resolve/{FOLDER.revision}/{second}"]
+    assert (root / second).read_bytes() == CONFIG
+
+
+@pytest.mark.parametrize("other", ["../other", "quant/../other", "quant/first", "quant//first", "/quant/other"])
+def test_a_shard_cannot_escape_or_repeat_the_primary_file(other):
+    from polyagent_inference.models.spec import model_from_dict
+
+    split = dict(id="split", format="gguf", repo=GGUF.repo, revision=GGUF.revision, file="quant/first",
+                 sha256="1" * 64, companions={other: "2" * 64})
+    with pytest.raises(ValueError, match="primary file"):
+        model_from_dict(dict(name="x", family="x", artifacts=[split]))

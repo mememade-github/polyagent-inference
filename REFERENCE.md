@@ -73,7 +73,7 @@ models directory, `PROFILE` a profile file or the name of a bundled example,
 `NET` the engine's Docker network, `PUBLIC` a network that is not internal,
 `ENGINE` the engine container's name (`polyagent-inference-<profile name>`,
 at most 63 characters, or the profile is refused),
-`PORT` the engine's port (8080 Basalt, 8000 vLLM), `DEFS` a folder of
+`PORT` the engine's port (8080 Basalt or Magnitude, 8000 vLLM), `DEFS` a folder of
 your own model data files.
 
 ```bash
@@ -111,7 +111,7 @@ pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --o
 ```
 
 `--models` names a Docker volume or another host directory instead of
-`MODELS`; of a host directory only the checkpoint's folder is mounted. With a
+`MODELS`; of a host directory only the checkpoint's folder is mounted. For split GGUF this is the directory containing the shards. With a
 volume, `up` fetches and copies the checkpoint in unless the volume's marker
 names the pinned one; what the marker guarantees is in ARCHITECTURE.md
 section 6. No run has yet used a token against a gated repository.
@@ -123,7 +123,10 @@ is an error naming both files. Give it to each command that reads the model:
 Options before the command are spelled in full; an abbreviation such as `--hom`
 is refused.
 `--url` of `measure` and `evaluate` is the gateway or an engine; through the
-gateway the result also carries the totals of its output checks. In a helper
+gateway the result also carries the totals of its output checks. Use
+`--direct-engine` only for an operator-controlled engine URL. It sends the
+profile's engine credential to that URL when the adapter requires one.
+Leave it off for the gateway. In a helper
 (`--via-network`) they see, at their host paths, only this package's source
 folder, `--prompts`, `--questions` and `--against` (each file read-only), a
 profile given as a file (read-only), and the folder of `--out` (read-write);
@@ -250,6 +253,46 @@ under a new name and set `name` accordingly. Use its path as `PROFILE`
 and its new name in `ENGINE`. Remove `speculative_decoding` to disable
 drafting or change its parameters to `{"method":"mtp","tokens":1}`.
 Removing `script_guard` from the profile closes raw GBNF at launch.
+
+### Magnitude on one RTX 5090
+
+Use a dedicated card, a private Docker network `NET` and a separate Python
+helper image. The [profile](src/polyagent_inference/profiles/examples/qwen4-rtx5090-magnitude-chat.json)
+runs the native ICN server from the pinned 0.3.33 image. Allow space for
+both shards (43.9 GB combined), twice that for a separate models volume.
+Keep the NVFP4 directory dedicated to this model. ICN scans the directory
+and the adapter requires exactly one discovered model. The container
+checks both digests on each start and keeps its writable state in tmpfs.
+
+Set `MAGNITUDE_ICN_AUTH_TOKEN` in the launching shell and keep it available
+for engine clients including `identify`, `probe` and `serve`. Use a different
+token for each deployment. The example generates one for a fresh launch.
+Use trusted helpers and an isolated engine network. The token also grants
+access to ICN administration. Docker administrators can read the resolved
+environment. Keep `docker inspect` and `docker compose config` output private.
+
+```bash
+profile=qwen4-rtx5090-magnitude-chat
+engine_url=http://polyagent-inference-$profile:8080
+export MAGNITUDE_ICN_AUTH_TOKEN
+MAGNITUDE_ICN_AUTH_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))') &&
+  pai fetch "$profile" &&
+  pai up "$profile" --network NET --check-in-network --helper-image python:3.12-slim &&
+  pai probe "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim &&
+  pai serve "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim --port 8100
+```
+
+The optional letter guard is enabled by default. To request tools,
+a JSON object or a reasoning effort other than `none`, explicitly send
+`"polyagent":{"techniques":{"script_guard":false}}` in that request.
+Do this only if the caller accepts unrestricted letters. For `measure`
+and `evaluate` through the gateway the switch is `--without script_guard`.
+Active tools require unstructured output and non-strict functions.
+
+Discovery precedes the first model load. Check real generation before
+admitting clients. Use the [observed limits](knowledge/engines/magnitude.md)
+to select a workload. After stopping the gateway use `pai down "$profile"`
+and unset the token.
 
 ## Verification
 

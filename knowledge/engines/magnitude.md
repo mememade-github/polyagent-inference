@@ -1,37 +1,65 @@
-# Magnitude integration plan
+# Magnitude 0.3.33 on Qwen4
 
-Magnitude is the third Qwen4 engine target. The gateway currently runs [vLLM](vllm.md) and [Basalt](basalt.md). Magnitude has no registered adapter, probe set or launch profile here.
+The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses the native inference server (ICN). Choose it for the split GGUF and low observed container memory use. Use [vLLM](vllm.md) for serial strict functions with path constraints, or compare [Basalt](basalt.md#choosing-between-dedicated-text-profiles) for high text throughput.
 
 ## Premises
 
-- Evaluate [CLI 0.3.33](https://github.com/magnitudedev/magnitude/releases/tag/%40magnitudedev/cli%400.3.33) on a dedicated RTX 5090 with Qwen4-35B-A3B. The question is whether [tiered MoE storage](https://github.com/magnitudedev/magnitude/tree/7f57385b23d5131e70c17a400fddaa02bd1981d6) makes a larger working set useful within the same latency and quality budgets.
-- The [catalog](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/catalog/models.json#L414-L498) and [revision lock](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/catalog/models.lock.json) select a separate NVFP4 GGUF distribution. Compare complete serving configurations. Differences in checkpoint and template can affect the result.
+- One RTX 5090, 8 CPUs and a 64 GiB container limit. The [profile](../../src/polyagent_inference/profiles/examples/qwen4-rtx5090-magnitude-chat.json) pins the image digest. Require native build `0.1.0+src.b3115d1b4c6010ab18325bbb` and exactly one local model `local:qwen4-35b-a3b-nvfp4:fd999b59d985`, fixed context 32,768 and no drafter.
+- The [model record](../../src/polyagent_inference/models/data/qwen4-35b-a3b.json) pins the two NVFP4 files and hashes. Shard 0 has 1,293 tensors, including 120 type-40 tensors, and a 248,320-entry vocabulary. Shard 1 holds `per_layer_token_embd.weight`. A whole-file GPU fit check would misrepresent placement. The planner reports fit as unverified.
+- [Runs and source tree](../operations/measurement.md#runs-cited-by-the-wiki). The [scheduler](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/scheduler/src/policy.rs#L15-L19) plans one conversation at full depth. `parallel: 1` records this planning assumption. The HTTP admission ceiling is 16. Short requests can overlap.
 
 ## Options
 
-| Option | Status | Decision test |
+| Option | Status | Basis |
 |---|---|---|
-| Dedicated text profile, one choice, no draft | not tried | Prove cold start, model identity, complete JSON and SSE answers, cancellation and observable errors. |
-| Script guard by grammar or token suppression | not tried | Check phase, Unicode and split-byte escapes, exact decoded tool arguments and conflicts with JSON or tool grammars. Declare only the coverage demonstrated. |
-| Active tools including strict arguments | not tried | Exercise automatic, required, named and disabled choices, parallel suppression, rejection and truncation in both response modes. Compare a conflicting prompt with constraints on and off. |
-| DFlash 2 and images | not tried | Add the relevant drafter or projector only in a separate comparison with the working text profile. Measure memory, correctness and contention. |
+| Direct ICN in the pinned image, isolated network, ephemeral `/data` | adopted | Authenticated discovery and generation survived restart. Allow for a fresh load and compilation. |
+| Read-only shard directory | adopted | Digest checks protect every start. Two storage measurements cannot take a write lock. Disk-tier performance remains unknown. |
+| Whole-output GBNF with reasoning off | adopted | [Letter guard](../techniques/script-guard.md) retained the permitted jamo. |
+| Non-strict functions including serial calls | adopted | [Tool choices](../api/chat-completions.md#tool-choices-honoured) verified through JSON and streaming responses. |
+| Active strict functions | tried, not adopted | A forced call violated a path pattern even with `strict: true`. |
+| JSON object | adopted | When asked for an array the control returned an array and the constrained answer an object. |
+| Hard JSON Schema, caller bias and log probabilities | tried, not adopted | Schema enforcement is best effort. Positive bias failed. The completion omitted requested log probabilities. |
+| Embedded MTP or vision | not tried | Run separate placement, output and load comparisons before declaring them. |
 
 ## Results
 
-The following are release source and registry observations. No Magnitude model was launched.
+### Startup and request boundaries
 
-- [Docker Hub](https://hub.docker.com/v2/repositories/magnitudedev/magnitude/tags/0.3.33) lists `magnitudedev/magnitude:0.3.33` with index digest `sha256:86a24164d027c624c7094893b8adc6dbcd197f1dfe394b14b3b4b827152dc9a7`. [Docker deployment](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/docs/installation/docker.mdx) shares port 10100 with a browser app. External container clients need a network key. Auto-generation can print the key in startup logs.
-- The pinned [file metadata](https://huggingface.co/api/models/magnitudedev/Qwen4-35B-A3B-GGUF/revision/6205f4e2717c518d64219e7e67013b1553b12290?blobs=true) lists two NVFP4 shards totalling 43,887,394,816 bytes. The [planner](../../src/polyagent_inference/core/planner.py#L165-L174) compares a single weight footprint to GPU memory on a GPU profile. Leave fit explicitly unverified until residency is measured. For tiered execution, test the adapter’s VRAM, host memory and storage requirements separately before changing the common fit check. The [store](../../src/polyagent_inference/launch/store.py) fetches one named file or a repository listing. Pointing at the first shard alone would leave the second unverified.
-- [Chat validation](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L1044-L1153) accepts `n=1` and only `-100` bias values. General numeric bias remains unsupported. [Admission](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/lib.rs#L138-L177) limits simultaneous inference requests to 16. Measure the sustainable concurrency separately.
-- The [function parser](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L284-L295) accepts `strict`. The [tool conversion](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L1444-L1477) passes name, description and parameters without that flag. Templates can still constrain calls. [String constraints](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/templates/native/src/templates-support.cpp#L124-L149) can be relaxed. [Response schemas](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L1661-L1681) are best effort. [Preparation](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/chat/src/preparation.rs#L150-L161) rejects a custom grammar alongside a nonempty template grammar. Determine which combinations reach this branch with the actual template.
+`fetch` resumed the last 442,368 bytes and verified both files. Docker runs with missing or corrupt shards failed before serving. A corrupt volume replacement invalidated the previous marker. Small volume and Compose controls used test files. Full generation used a host bind mount.
 
-## Open questions
+`up --check-in-network` took 18 s to identify the native build and model. The first Korean completion then took 171.5 s. After `docker restart` and a fresh identification it took 176.8 s. Both finished with `stop`. Allow time for measurement, compilation and loading before sending live traffic. ICN reported 20,719,235,472 model bytes on the GPU and 774,553,600 in system memory. Two storage cost probes could not create `.lock` beside the read-only shards. ICN also logged failed catalog lookups on the isolated network. Neither blocked local generation.
 
-1. **Can the release serve the pinned files reproducibly?** Pin the container by digest. Mount only the selected model files read-only, register the folder and keep `/data` writable and separate. Verify both SHA-256 values on download, reuse and volume copy. Test missing or corrupt shards. After [health](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/packages/acn/src/server.ts#L733-L743) and version checks, resolve the exact ID from `/inference/v1/models` and require a successful generation after restart.
-2. **What belongs in shared code?** Keep release declarations, model ID mapping, template behavior, launch settings and probes in the adapter. Extend the artifact store and volume identity for a named file set. Give engine clients one authenticated destination for JSON, streaming, probes and direct measurement. Use `/inference` as the prefix for `/v1` routes and the server root for `/health`. Restrict credentials to the configured origin and protect launch logs, rendered plans and error messages. Preserve the public API and the existing engines' unauthenticated paths.
-3. **Which guarantees survive?** Use the existing planner, explicit incompatibilities and [strict argument checks](../api/chat-completions.md#strict-function-arguments). Replay the caller's original schema through the full client route, check decoded values and the final stream report, and confirm unsupported combinations fail before generation. A narrower schema is a diagnostic control only. Do not disable a requested guard or weaken strictness to obtain a call.
-4. **When would this profile be preferable?** Compare with the [dedicated baselines](basalt.md#choosing-between-dedicated-text-profiles) on matched prompts, context and response budgets. Separate cold and warm runs. Record latency percentiles, throughput, VRAM, RAM, storage traffic and paired quality. Test overload and recovery, including what the gateway returns for upstream 503. Publish only the verified operating point and its limits.
+Missing and incorrect tokens returned 401 on model listings, chat, hardware, local models and instances. `/health` was public on the private network. `/` and `/rpc` returned 404. The web application is outside this launch. Keep the engine isolated even with authentication.
+
+`probe` verified build, primary path, context, drafter setting, reasoning, grammar, JSON object and tool choices. For `ヅㄱ丂` the unguarded answer contained two banned letters and the guarded one zero, retaining `ㄱ`. None of those characters has a single-token entry. A permitted Hangul word survived. With high reasoning and a custom grammar the measured reasoning field fell from 254 characters to zero on the same copy request. The [adapter](../../src/polyagent_inference/engines/magnitude/v0_3_33.py) rejects that combination. Active tools with grammar or JSON output returned native HTTP 400. A named or required call emitted `/wrong/FAIL.ini` despite the strict path pattern. The gateway rejects strict functions before generation even with the guard off.
+
+The template endpoint placed leading developer text in the system block and projected mid-conversation instructions into user messages. The gateway reports the leading conversion and rejects later instructions. On the restarted engine regular and streamed Korean replies contained `푸른 하늘`. Both paths handled tool results, explicit `none` and serial calls. With the same two-city prompt, serial mode produced one call and its parallel control two.
+
+Under 16 outstanding streams the next native request returned 503 with `Retry-After: 1`. The gateway returned 502 `engine_failure` without that hint. Bound client concurrency and back off on transient failures. After disconnection a new wave of 16 returned 200. An early stream close on either route released capacity.
+
+### Matched dedicated text workloads
+
+On one card in succession, `measure --concurrency 1,4,8,16 --requests 24 --max-tokens 128 --without script_guard` used the bundled text prompts through each gateway, temperature 0 and `reasoning_effort=none`. All profiles had 32,768 context. Each cell below lists the four levels in order. The runs used different checkpoint formats and native optimizations, including DFlash 2 on Basalt. They compare complete profiles.
+
+| Profile | Output tokens/s | First token p99, ms | Time per output token p99, ms |
+|---|---|---|---|
+| vLLM dedicated text | 206 / 593 / 902 / 1,218 | 51 / 75 / 86 / 139 | 4.7 / 6.1 / 7.5 / 9.7 |
+| Basalt | 341 / 785 / 1,064 / 1,298 | 65 / 82 / 137 / 317 | 3.6 / 6.3 / 13.9 / 26.5 |
+| Magnitude | 222 / 450 / 654 / 875 | 46 / 97 / 151 / 182 | 4.2 / 9.5 / 10.4 / 13.7 |
+
+All measured levels met the 1 s / 50 ms bound with no failed streams. The separate Magnitude 16-request warm-up had 1.07 s first-token p99. At 16, 16 of 24 Magnitude answers and 17 of 24 on each other profile reached the token limit. With 24 samples p99 reflects the slowest observation. Recheck longer workloads before promising a service level.
+
+| Profile | GPU used, MiB | Container memory, GiB | Block reads / writes at last sample | KMMLU correct / 500 |
+|---|---|---|---|---|
+| vLLM dedicated text | 30,886 | 52.92 | 46.1 GB / 40.6 MB | 282 |
+| Basalt | 25,460 | 29.26 | 45.3 GB / 2.15 MB | 282 |
+| Magnitude | 27,374 | 3.66 | 25.6 GB / 28.7 kB | 268 |
+
+Sampled maxima during load and evaluation use `nvidia-smi` for the whole card and `docker stats` for the engine container. The container figure excludes some cache. Block I/O is cumulative since container start and depends on the host cache. These are observations for capacity planning, insufficient to size a smaller machine.
+
+`evaluate --concurrency 8 --max-tokens 128 --without script_guard` used the same decoding controls. All 500 questions completed for each profile. Two Basalt answers reached the limit and could not be parsed. Only vLLM was correct on 41 paired questions against Magnitude, only Magnitude on 27 (McNemar p=0.114). The comparison does not establish equivalence. Basalt and vLLM each answered 42 correctly that the other missed.
 
 ## Sources
 
-The source links above pin commit `7f57385b23d5131e70c17a400fddaa02bd1981d6`. See the release's [endpoint list](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/docs/api/endpoints.mdx) and the project's [measurement method](../operations/measurement.md).
+- [Image release](https://github.com/magnitudedev/magnitude/releases/tag/%40magnitudedev/cli%400.3.33), [pinned files](https://huggingface.co/magnitudedev/Qwen4-35B-A3B-GGUF/tree/6205f4e2717c518d64219e7e67013b1553b12290/NVFP4) and [native server options](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/service/server/src/main.rs).
+- [HTTP admission](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/lib.rs#L132-L178), [message projection](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L1197-L1251), [tool conversion](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L1444-L1477), [JSON schema limits](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/serving/src/chat.rs#L1661-L1681) and [grammar selection](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/chat/src/templates.rs#L378-L390).

@@ -88,6 +88,7 @@ def _text(value: object) -> str:
 
 TARGET = (
     Option("--url", {"required": True, "help": "base URL of the gateway or the engine"}),
+    Option("--direct-engine", {"action": "store_true", "help": "use the profile's engine credentials at --url"}),
     Option("--model", {"help": "model name (default: the first that GET /v1/models lists)"}),
     Option("--extra", {"type": request_fields, "default": {},
                        "help": "JSON object merged into each request; n, if given, must be 1; no tools"}),

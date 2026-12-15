@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Callable, Iterator, Mapping
 
 from ..core.engine import Capability, ChatRequest, LaunchPatch, Lowering
-from ..core.primitives import (Choices, Constraint, KVCachePrecision, LogProbs, Primitive, Speculation,
+from ..core.primitives import (Choices, Constraint, KVCachePrecision, LogProbs, Primitive, Reasoning, Sampling, Speculation,
                                ToolCalls, Weights)
 
 RESPONSE_KEYS = ("id", "object", "created", "system_fingerprint", "choices", "usage")
@@ -133,3 +133,25 @@ def chat_body(model: str, request: ChatRequest) -> dict:
 
 def standard_answer(raw: Mapping[str, object]) -> dict:
     return {key: raw[key] for key in RESPONSE_KEYS if key in raw}
+
+
+def reasoning_problem(limits, primitive: Reasoning) -> str | None:
+    effort = dict(primitive.values).get("effort")
+    if effort not in limits["efforts"]:
+        return f"reasoning effort {effort!r} is not one of {limits['efforts']}"
+    return fields_problem(limits, primitive)
+
+
+def sampling_lowering(capability: Capability, primitive: Sampling) -> Lowering:
+    return request_lowering(capability, dict(primitive.values))
+
+
+def effort_lowering(capability: Capability, primitive: Reasoning) -> Lowering:
+    return request_lowering(capability, {"reasoning_effort": dict(primitive.values)["effort"]})
+
+
+def add_fields(engine: str, body: dict, fields: Mapping[str, object]) -> None:
+    overlap = body.keys() & fields.keys()
+    if overlap:
+        raise ValueError(f"repeated {engine} request fields: {sorted(overlap)}")
+    body.update(fields)

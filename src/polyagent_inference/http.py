@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import urllib.parse
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -18,10 +20,56 @@ OK_STATUS = 200
 STREAM_FAILURES = (OSError, ValueError, http.client.HTTPException)
 
 
-def request_json(method: str, url: str, body: object = None, timeout: float = 600) -> tuple[int, object]:
-    """Send a JSON request. Returns the status and the decoded body, or its first characters as text."""
+@dataclass(frozen=True)
+class Authenticated:
+    """An operator-selected engine URL and the name of its bearer token variable. Never holds the secret."""
+
+    url: str
+    variable: str
+
+
+def destination(url: str, variable: str | None) -> str | Authenticated:
+    if not variable:
+        return url
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
+        raise ValueError("engine authentication needs an HTTP(S) URL without embedded credentials")
+    if parsed.query or parsed.fragment:
+        raise ValueError("engine authentication does not accept a query or fragment")
+    return Authenticated(url, variable)
+
+
+def bearer_token(variable: str) -> str:
+    token = os.environ.get(variable, "")
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
+        raise ValueError(f"set {variable} to a nonempty printable ASCII token without spaces")
+    return token
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open(request: urllib.request.Request, timeout: float):
+    if request.has_header("Authorization"):
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+        return direct.open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def _request(method: str, url: str | Authenticated, body: object) -> urllib.request.Request:
     data = None if body is None else json.dumps(body).encode("utf-8")
-    status, text = _exchange(urllib.request.Request(url, data=data, method=method, headers=JSON_HEADERS), timeout)
+    if isinstance(url, str):
+        return urllib.request.Request(url, data=data, method=method, headers=JSON_HEADERS)
+    request = urllib.request.Request(url.url, data=data, method=method, headers=JSON_HEADERS)
+    request.add_unredirected_header("Authorization", "Bearer " + bearer_token(url.variable))
+    return request
+
+
+def request_json(method: str, url: str | Authenticated, body: object = None, timeout: float = 600) -> tuple[int, object]:
+    """Send a JSON request. Returns the status and the decoded body, or its first characters as text."""
+    status, text = _exchange(_request(method, url, body), timeout)
     return status, decoded(text)
 
 
@@ -33,7 +81,7 @@ def _exchange(request: urllib.request.Request, timeout: float) -> tuple[int, str
 
 
 def _read(request: urllib.request.Request, timeout: float) -> tuple[int, str]:
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with _open(request, timeout) as response:
         return response.status, response.read().decode("utf-8")
 
 
@@ -45,10 +93,9 @@ def decoded(text: str) -> object:
         return text[:RAW_CHARACTERS]
 
 
-def open_stream(url: str, body: object, timeout: float = 600):
+def open_stream(url: str | Authenticated, body: object, timeout: float = 600):
     """Open a streaming POST. The caller iterates the response line by line and closes it."""
-    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=JSON_HEADERS)
-    return urllib.request.urlopen(request, timeout=timeout)
+    return _open(_request("POST", url, body), timeout)
 
 
 @dataclass
@@ -130,7 +177,7 @@ def unfinished_choices(answer: object) -> str | None:
     return None
 
 
-def get_object(url: str, timeout: float) -> dict | None:
+def get_object(url: str | Authenticated, timeout: float) -> dict | None:
     """The JSON object a GET returns with status 200, or None for any other answer."""
     status, body = request_json("GET", url, timeout=timeout)
     if status != OK_STATUS or not isinstance(body, dict):

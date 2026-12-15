@@ -247,3 +247,30 @@ def test_put_refuses_a_gguf_file_in_a_repository_subfolder_before_any_docker_com
     with pytest.raises(ValueError, match="sub/tiny.gguf is in a repository subfolder"):
         docker_module.ModelsVolume("v", "image").put(nested, tmp_path / "Tiny-GGUF" / "sub" / "tiny.gguf")
     assert volume_commands[0] == []
+
+
+def test_a_split_checkpoint_copies_only_its_shards_before_the_marker(volume_commands, tmp_path):
+    split = ModelArtifact("tiny", "gguf", GGUF.repo, GGUF.revision, "q/part1", "1" * 64,
+                          companions={"q/part2": "2" * 64})
+    folder = tmp_path / "q"
+    folder.mkdir()
+    for name in ("part1", "part2", "other"):
+        (folder / name).write_bytes(name.encode())
+    sums = f'{"1" * 64}  /models/Tiny-GGUF/q/part1\n{"2" * 64}  /models/Tiny-GGUF/q/part2\n'
+    volume_commands[1]["sha256sum"] = subprocess.CompletedProcess([], 0, sums, "")
+    docker_module.ModelsVolume("v", "image").put(split, folder / "part1")
+    targets = [command[-1] for command in volume_commands[0] if command[0] == "cp"]
+    assert targets == ["helper-id:/models/Tiny-GGUF/q/part1", "helper-id:/models/Tiny-GGUF/q/part2",
+                       "helper-id:/models/Tiny-GGUF.checkpoint.json"]
+    assert "q/part2" in docker_module.checkpoint_marker(split)
+
+
+def test_a_corrupt_copy_cannot_publish_the_marker(volume_commands, tmp_path):
+    split = ModelArtifact("tiny", "gguf", GGUF.repo, GGUF.revision, "part1", "1" * 64, companions={"part2": "2" * 64})
+    for name in split.named_files():
+        (tmp_path / name).touch()
+    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+        docker_module.ModelsVolume("v", "image").put(split, tmp_path / "part1")
+    markers = [command for command in volume_commands[0] if command[-1].endswith(".checkpoint.json")]
+    assert len(markers) == 1 and markers[0][1:4] == ("--rm", "--entrypoint", "rm")
+    assert volume_commands[0].index(markers[0]) < next(i for i, cmd in enumerate(volume_commands[0]) if cmd[0] == "cp")

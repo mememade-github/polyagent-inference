@@ -48,14 +48,14 @@ class Store:
         return self.root / "derived" / artifact.folder()
 
     def fetch(self, artifact: ModelArtifact, report: Report = silent) -> Path:
-        """Fetch a named file, checking its digest when declared, or verify each file in a safetensors listing.
+        """Fetch the named files with their declared digests, or verify each file in a safetensors listing.
         Keep matching files and leave local files outside the listing untouched."""
-        if artifact.file:
-            path = self.checkpoint_path(artifact)
-            digest = Digest.sha256(artifact.sha256) if artifact.sha256 else None
-            self.hub.fetch(self.hub.file_url(artifact.repo, artifact.revision, artifact.file), path, digest, report)
-            return path
         folder = self.checkpoint_folder(artifact)
+        if artifact.file:
+            for name, checksum in artifact.named_files().items():
+                url = self.hub.file_url(artifact.repo, artifact.revision, name)
+                self.hub.fetch(url, folder / name, Digest.sha256(checksum) if checksum else None, report)
+            return self.checkpoint_path(artifact)
         for remote in self.listing(artifact, report).files:
             url = self.hub.file_url(artifact.repo, artifact.revision, remote.path)
             self.hub.fetch(url, folder / remote.path, remote.digest, report)

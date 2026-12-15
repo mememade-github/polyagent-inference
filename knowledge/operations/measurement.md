@@ -15,6 +15,7 @@ On 2026-12-09 unless the row gives another date. Use the conditions and results 
 
 | Run | Tree | How |
 |---|---|---|
+| 2026-12-15 [Dedicated Qwen4 profiles](../engines/magnitude.md#matched-dedicated-text-workloads) | integration working tree on `72fa22b`, final request checks at `src` tree `96e3e5cf0bd87e6feee75c7d69d2ef112e5fcf1f` | `fetch`, `up`, `probe`, `serve`, `measure` and `evaluate` plus external restart, strict, template, overload and disconnect controls. Aggregate results on the linked page. Temporary raw files outside the checkout. |
 | Earlier runs (development build, build comparison, MoE backends, CPU offload, shared card with `parallel` 8) | uncommitted trees before `c244e12` and between `c244e12` and `a8524a1` | the product's commands, partly with scripts outside the repository |
 | Round 4 | uncommitted tree between `c244e12` and `a8524a1` | scripts outside the repository, partly calling the engine directly |
 | Round 5 | uncommitted tree before `a8524a1` (earlier `allow` tail rule) | the product's commands |

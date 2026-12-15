@@ -38,7 +38,8 @@ def _launch(plan: Plan, mount_source: Callable[[Mount], str]) -> dict:
     spec = plan.launch
     mounts = [mount_source(mount) for mount in spec.mounts]
     resources = {"gpus": spec.gpus, "shm_gb": spec.shm_gb, "cpus": spec.cpus, "memory_gb": spec.memory_gb}
-    return {"image": spec.image, "name": spec.name, "arguments": list(spec.arguments),
+    overrides = {"entrypoint": spec.entrypoint, "tmpfs": spec.tmpfs, "health_command": spec.health_command}
+    return {**{name: value for name, value in overrides.items() if value}, "image": spec.image, "name": spec.name, "arguments": list(spec.arguments),
             "environment": dict(spec.environment), "port": spec.port,
             "mounts": mounts, "resources": resources}
 

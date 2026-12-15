@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..api.chat import COMPLETIONS_PATH
-from ..http import STREAM_FAILURES, EventStream, open_stream
+from ..http import STREAM_FAILURES, Authenticated, EventStream, destination, open_stream
 from ..png import image_part, png_data_url
 from .figures import mean, median, percentile
 from .options import ImageSize
@@ -72,7 +72,7 @@ def read_answer(stream: EventStream, started: float, clock: Clock) -> Answer:
     return answer
 
 
-def streamed_answer(url: str, body: dict) -> Answer:
+def streamed_answer(url: str | Authenticated, body: dict) -> Answer:
     started = time.perf_counter()
     with open_stream(url, body) as response:
         return read_answer(EventStream(response), started, time.perf_counter)
@@ -108,6 +108,7 @@ class Load:
     max_tokens: int
     extra: dict                     # merged into each request, the technique switch included
     images: GeneratedImages | None = None    # each request carries the next of them before its prompt
+    bearer_env: str | None = None
 
     def body(self, index: int) -> dict:
         prompt = self.prompts[index % len(self.prompts)]
@@ -118,7 +119,7 @@ class Load:
 
     def send(self, index: int) -> Answer:
         try:
-            return streamed_answer(self.base_url + COMPLETIONS_PATH, self.body(index))
+            return streamed_answer(destination(self.base_url + COMPLETIONS_PATH, self.bearer_env), self.body(index))
         except urllib.error.HTTPError as failure:
             body = failure.read().decode("utf-8", "replace")[:ERROR_CHARACTERS]
             return Answer(error=f"HTTP {failure.code}: {body}")

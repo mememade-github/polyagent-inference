@@ -178,7 +178,9 @@ def _check_fit(run: Run) -> None:
 
 def lower_profile_primitives(run: Run) -> None:
     serving = run.profile.serving
-    weights = Weights(run.checkpoint.format, run.checkpoint.folder(), run.checkpoint.file)
+    checkpoint = run.checkpoint
+    shards = tuple(checkpoint.named_files().items()) if checkpoint.companions else ()
+    weights = Weights(checkpoint.format, checkpoint.folder(), checkpoint.file, shards)
     capacity = Capacity(serving["context_tokens"], serving["parallel"])
     run.image_input = _image_input(run)
     inputs = (run.image_input,) if run.image_input else ()

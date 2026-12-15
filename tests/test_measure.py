@@ -462,11 +462,11 @@ def test_a_missing_out_folder_is_an_error_before_the_helper_runs(helper_runs, qu
 
 
 GIVEN = {
-    "measure": (MEASURE, ["--url", "http://g:1", "--model", "m", "--extra", '{"a": {"b": 1}}', "--without", "x",
+    "measure": (MEASURE, ["--url", "http://g:1", "--direct-engine", "--model", "m", "--extra", '{"a": {"b": 1}}', "--without", "x",
                           "--out", "/r/o.json", "--concurrency", "1,4", "--requests", "8", "--max-tokens", "9",
                           "--prompts", "/r/p.json", "--slo-ttft-p99", "0.5", "--slo-tpot-p99", "0.05",
                           "--no-warmup", "--image", "64x32"]),
-    "evaluate": (EVALUATE, ["--url", "http://g:1", "--model", "m", "--extra", "{}", "--without", "x",
+    "evaluate": (EVALUATE, ["--url", "http://g:1", "--direct-engine", "--model", "m", "--extra", "{}", "--without", "x",
                             "--out", "/r/o.jsonl", "--questions", "/r/q.jsonl", "--concurrency", "3",
                             "--temperature", "0.5", "--no-temperature", "--max-tokens", "9",
                             "--against", "/r/a.jsonl"]),

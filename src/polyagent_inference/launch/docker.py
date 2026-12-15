@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from ..core.engine import LaunchSpec, Mount
-from ..http import OK_STATUS, request_json
+from ..http import OK_STATUS, bearer_token, request_json
 from ..models.spec import ModelArtifact
 
 MODELS_SOURCE = "models"
@@ -46,11 +46,12 @@ def is_volume(models: str) -> bool:
 # The models volume.
 
 def checkpoint_marker(artifact: ModelArtifact) -> str:
-    """The pinned identity a volume's marker must state: repository and revision, and for a single file its name
-    and declared sha256."""
+    """The pinned identity a volume's marker must state: repository and revision, and each named file with its declared digest."""
     identity = {"repo": artifact.repo, "revision": artifact.revision}
     if artifact.file:
         identity.update(file=artifact.file, sha256=artifact.sha256)
+    if artifact.companions:
+        identity["companions"] = artifact.companions
     return json.dumps(identity, sort_keys=True)
 
 
@@ -72,6 +73,9 @@ class ModelsVolume:
     def put(self, artifact: ModelArtifact, checkpoint: Path) -> None:
         """Remove the checkpoint's marker and folder from the volume, copy the local checkpoint in as real files, then
         write the marker."""
+        if artifact.companions:
+            self._put_shards(artifact, checkpoint)
+            return
         _refuse_file_in_subfolder(artifact)
         folder, real = f"/{MODELS_SOURCE}/{_volume_folder(artifact)}", _real_checkpoint(checkpoint)
         docker_checked("volume", "create", self.name)
@@ -82,7 +86,38 @@ class ModelsVolume:
             _copy_checkpoint(helper, real, f"{folder}/{checkpoint.name}" if real.is_file() else folder)
             _copy_marker(helper, artifact)
         finally:
-            docker("rm", "-f", helper)
+            docker("rm", "-f", "-v", helper)
+
+    def _put_shards(self, artifact: ModelArtifact, checkpoint: Path) -> None:
+        """Only the selected files. Never clear the repository folder, which can hold other quantizations."""
+        folder = PurePosixPath("/", MODELS_SOURCE, _volume_folder(artifact))
+        parent = (folder / artifact.file).parent
+        mount = f"{self.name}:/{MODELS_SOURCE}"
+        docker_checked("volume", "create", self.name)
+        docker_checked("run", "--rm", "--entrypoint", "rm", "--user", "0", "-v", mount, self.image,
+                       "-f", _marker_target(artifact))
+        docker_checked("run", "--rm", "--entrypoint", "mkdir", "--user", "0", "-v", mount, self.image,
+                       "-p", str(parent))
+        helper = docker_checked("create", "-v", mount, self.image)
+        try:
+            _copy_shards(helper, checkpoint.parent, folder, artifact)
+            self._verify_shards(folder, artifact)
+            _copy_marker(helper, artifact)
+        finally:
+            docker_checked("rm", "-f", "-v", helper)
+
+    def _verify_shards(self, folder: PurePosixPath, artifact: ModelArtifact) -> None:
+        files = {str(folder / path): digest for path, digest in artifact.named_files().items()}
+        result = docker_checked("run", "--rm", "--entrypoint", "sha256sum", "--network", "none", "-v",
+                                f"{self.name}:/{MODELS_SOURCE}:ro", self.image, *files)
+        if result.splitlines() != [f"{digest}  {path}" for path, digest in files.items()]:
+            raise RuntimeError(f"SHA-256 mismatch after copying {artifact.repo} into volume {self.name}")
+
+
+def _copy_shards(helper: str, source: Path, folder: PurePosixPath, artifact: ModelArtifact) -> None:
+    for path in artifact.named_files():
+        local = (source / PurePosixPath(path).name).resolve(strict=True)
+        docker_checked("cp", str(local), f"{helper}:{folder / path}")
 
 
 def _volume_folder(artifact: ModelArtifact) -> str:
@@ -145,8 +180,24 @@ class Placement:
         binders = {MODELS_SOURCE: self._models_argument, PLUGINS_SOURCE: self._plugins_argument}
         return binders.get(mount.source, _path_argument)(mount)
 
+    def _subpath(self, mount: Mount) -> bool:
+        """A nested model directory is a selected file set. Do not expose other quantizations to discovery."""
+        return mount.source == MODELS_SOURCE and is_volume(self.models) and "/" in mount.folder
+
+    def mount_options(self, mount: Mount) -> tuple[str, str]:
+        flag = "--mount" if self._subpath(mount) else "-v"
+        return flag, self.volume_argument(mount)
+
+    def compose_mount(self, mount: Mount) -> str | dict:
+        if self._subpath(mount):
+            return {"type": "volume", "source": self.models, "target": f"{mount.target}/{mount.folder}",
+                    "read_only": True, "volume": {"subpath": mount.folder}}
+        return self.volume_argument(mount)
+
     def _models_argument(self, mount: Mount) -> str:
-        """A volume is mounted whole; of a host directory only the checkpoint's folder is mounted."""
+        if self._subpath(mount):
+            return (f"type=volume,source={self.models},target={mount.target}/{mount.folder},"
+                    f"volume-subpath={mount.folder},readonly")
         if is_volume(self.models):
             return f"{self.models}:{mount.target}:ro"
         return f"{self.models}/{mount.folder}:{mount.target}/{mount.folder}:ro"
@@ -185,15 +236,22 @@ def _gigabytes(amount: float | None) -> str | None:
 
 
 def create_arguments(spec: LaunchSpec, placement: Placement) -> list[str]:
-    environment = [text for name, value in spec.environment.items() for text in ("-e", f"{name}={value}")]
-    volumes = [text for mount in spec.mounts for text in ("-v", placement.volume_argument(mount))]
+    variables = [name if value is None else f"{name}={value}" for name, value in spec.environment.items()]
+    environment = [text for variable in variables for text in ("-e", variable)]
+    tmpfs = [text for mount in spec.tmpfs for text in ("--tmpfs", mount)]
+    override = ["--entrypoint", spec.entrypoint] if spec.entrypoint else []
+    health = ["--health-cmd", spec.health_command] if spec.health_command else []
+    volumes = [text for mount in spec.mounts for text in placement.mount_options(mount)]
     reach = placement.reach_arguments(spec)
     return ["create", "--name", spec.name, *reach, *resource_arguments(spec), *environment, *volumes,
-            spec.image, *spec.arguments]
+            *tmpfs, *override, *health, spec.image, *spec.arguments]
 
 
 def create(spec: LaunchSpec, placement: Placement) -> None:
     """The engine container, not started. A failure here leaves no container of this launch."""
+    for name, value in spec.environment.items():
+        if value is None:
+            bearer_token(name)
     docker_checked(*create_arguments(spec, placement))
 
 
@@ -273,9 +331,16 @@ def render_compose(spec: LaunchSpec, placement: Placement) -> str:
     service: dict[str, object] = {
         "image": spec.image, "container_name": spec.name, "command": list(spec.arguments),
         "environment": dict(spec.environment),
-        "volumes": [placement.volume_argument(mount) for mount in spec.mounts],
+        "volumes": [placement.compose_mount(mount) for mount in spec.mounts],
         **_compose_resources(spec),
     }
+    if spec.entrypoint:
+        service["entrypoint"] = [spec.entrypoint]
+        service["command"] = [part.replace("$", "$$") for part in spec.arguments]
+    if spec.tmpfs:
+        service["tmpfs"] = list(spec.tmpfs)
+    if spec.health_command:
+        service["healthcheck"] = {"test": ["CMD-SHELL", spec.health_command]}
     document: dict[str, object] = {"services": {"engine": service}}
     _add_reach(document, service, spec, placement)
     if is_volume(placement.models):

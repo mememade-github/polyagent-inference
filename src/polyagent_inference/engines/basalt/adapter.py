@@ -9,7 +9,8 @@ from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, Launc
 from ...core.primitives import (Capacity, Constraint, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
                                 Sampling, Speculation, ToolCalls, Weights)
 from ...http import get_object
-from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, chat_body, check_limits,
+from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, add_fields, chat_body, check_limits,
+                      effort_lowering, reasoning_problem, sampling_lowering,
                       constraint_problem, fields_problem, formats_problem, kv_cache_problem, logprobs_lowering,
                       request_lowering, speculation_problem, standard_answer, tool_calls_lowering, tool_calls_problem)
 from . import v0_7_3
@@ -40,16 +41,9 @@ def _capacity_problem(limits, primitive: Capacity) -> str | None:
     return None
 
 
-def _reasoning_problem(limits, primitive: Reasoning) -> str | None:
-    effort = dict(primitive.values).get("effort")
-    if effort not in limits["efforts"]:
-        return f"reasoning effort {effort!r} is not one of {limits['efforts']}"
-    return fields_problem(limits, primitive)
-
-
 LIMIT_CHECKS: Mapping[type, Callable] = {
     Weights: _weights_problem, Capacity: _capacity_problem, KVCachePrecision: kv_cache_problem,
-    Speculation: speculation_problem, Sampling: fields_problem, Reasoning: _reasoning_problem,
+    Speculation: speculation_problem, Sampling: fields_problem, Reasoning: reasoning_problem,
     Constraint: constraint_problem, ToolCalls: tool_calls_problem,
 }
 
@@ -75,14 +69,6 @@ def _speculation(capability: Capability, primitive: Speculation) -> Lowering:
     return Lowering(capability, LaunchPatch(settings))
 
 
-def _sampling(capability: Capability, primitive: Sampling) -> Lowering:
-    return request_lowering(capability, dict(primitive.values))
-
-
-def _effort(capability: Capability, primitive: Reasoning) -> Lowering:
-    return request_lowering(capability, {"reasoning_effort": dict(primitive.values)["effort"]})
-
-
 def _budget(capability: Capability, primitive: ReasoningBudget) -> Lowering:
     return request_lowering(capability, {"reasoning_budget_tokens": primitive.tokens})
 
@@ -97,7 +83,7 @@ def _constraint(capability: Capability, primitive: Constraint) -> Lowering:
 
 LOWERINGS: Mapping[type, Callable] = {
     Weights: _weights, Capacity: _capacity, KVCachePrecision: _kv, Speculation: _speculation,
-    Sampling: _sampling, Reasoning: _effort, ReasoningBudget: _budget,
+    Sampling: sampling_lowering, Reasoning: effort_lowering, ReasoningBudget: _budget,
     Constraint: _constraint, ToolCalls: tool_calls_lowering, LogProbs: logprobs_lowering,
 }
 
@@ -108,13 +94,6 @@ def _reserve(hardware: Mapping[str, object]) -> dict[str, int]:
         return {}
     spare = hardware["gpu_total_gb"] - hardware["gpu_memory_gb"]
     return {"--vram-reserve-mib": ceil(spare * MIB_PER_GIB)}
-
-
-def _add_fields(body: dict, fields: Mapping[str, object]) -> None:
-    overlap = body.keys() & fields.keys()
-    if overlap:
-        raise ValueError(f"repeated Basalt request fields: {sorted(overlap)}")
-    body.update(fields)
 
 
 class Basalt(Engine):
@@ -148,7 +127,7 @@ class Basalt(Engine):
     def build_request(self, request: ChatRequest, lowerings: Sequence[Lowering]) -> dict:
         body = chat_body(SERVED_MODEL_NAME, request)
         for lowering in lowerings:
-            _add_fields(body, lowering.request)
+            add_fields("Basalt", body, lowering.request)
         return body
 
     def read_response(self, raw: Mapping[str, object]) -> dict:

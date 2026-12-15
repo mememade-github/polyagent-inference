@@ -124,7 +124,7 @@ class Unsupported:
 class LaunchSpec:
     image: str
     arguments: tuple[str, ...]
-    environment: Mapping[str, str]
+    environment: Mapping[str, str | None]   # None inherits by name at launch
     mounts: tuple[Mount, ...]
     port: int
     health_path: str
@@ -134,6 +134,9 @@ class LaunchSpec:
     shm_gb: float | None = None        # shared memory size
     cpus: float | None = None          # CPU limit
     memory_gb: float | None = None     # memory limit
+    entrypoint: str | None = None      # override the image's default process
+    tmpfs: tuple[str, ...] = ()        # writable state discarded when the container stops
+    health_command: str | None = None  # override an image check for a different process
 
 
 @dataclass(frozen=True)
@@ -162,6 +165,7 @@ class Engine(ABC):
 
     name: ClassVar[str]
     releases: ClassVar[tuple[str, ...]]
+    bearer_env: ClassVar[str | None] = None     # credential variable for the engine and its direct clients
 
     def __init__(self, release: str):
         if release not in self.releases:

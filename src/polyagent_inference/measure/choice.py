@@ -15,7 +15,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 from ..api.chat import COMPLETIONS_PATH, engine_message
-from ..http import OK_STATUS, request_json, unfinished_choices
+from ..http import OK_STATUS, destination, request_json, unfinished_choices
 from .figures import mean
 from .target import LENGTH_LIMIT, merged, read_json_lines
 
@@ -108,6 +108,7 @@ class Asking:
     temperature: float | None       # None sends none, so the profile's sampling applies
     max_tokens: int
     extra: dict                     # merged into each request, the technique switch included
+    bearer_env: str | None = None
 
     def body(self, question: Question) -> dict:
         body = {"model": self.model, "messages": [{"role": "user", "content": question.prompt()}],
@@ -117,7 +118,8 @@ class Asking:
 
     def ask(self, question: Question) -> Graded:
         try:
-            status, reply = request_json("POST", self.base_url + COMPLETIONS_PATH, self.body(question))
+            target = destination(self.base_url + COMPLETIONS_PATH, self.bearer_env)
+            status, reply = request_json("POST", target, self.body(question))
         except (OSError, HTTPException) as problem:
             return Graded(question.id, None, False, error=str(problem)[:SHOWN_MESSAGE])
         if status != OK_STATUS:

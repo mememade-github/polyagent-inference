@@ -63,7 +63,7 @@ class Setup:
         artifact = self.checkpoint()
         serving = self.profile.serving
         return ProbeTarget(
-            base_url=base_url.rstrip("/"), release=self.profile.release,
+            base_url=base_url.rstrip("/"), release=self.profile.release, bearer_env=self.engine.bearer_env,
             context_tokens=serving["context_tokens"], parallel=serving["parallel"],
             checkpoint="/".join(part for part in (artifact.folder(), artifact.file) if part),
             mask_folder=str(self.store.derived_folder(artifact)),
@@ -289,11 +289,20 @@ def measure(arguments: argparse.Namespace) -> int:
     return FAILURE if sweep.failed() else SUCCESS
 
 
+def _credential(profile: Profile) -> str | None:
+    return engine_for(profile.engine, profile.release).bearer_env
+
+
+def _measurement_credential(arguments: argparse.Namespace) -> str | None:
+    return _credential(load_profile(arguments.profile)) if arguments.direct_engine else None
+
+
 def _load(arguments: argparse.Namespace) -> Load:
     base_url = arguments.url.rstrip("/")
+    credential = _measurement_credential(arguments)
     images = GeneratedImages(arguments.image) if arguments.image else None
-    return Load(base_url, arguments.model or first_model(base_url), load_prompts(arguments.prompts),
-                arguments.max_tokens, request_extra(arguments.extra, arguments.without), images)
+    return Load(base_url, arguments.model or first_model(base_url, credential), load_prompts(arguments.prompts),
+                arguments.max_tokens, request_extra(arguments.extra, arguments.without), images, credential)
 
 
 def _check_image_levels(profile: Profile, arguments: argparse.Namespace) -> None:
@@ -326,9 +335,10 @@ def evaluate(arguments: argparse.Namespace) -> int:
 
 def _asking(arguments: argparse.Namespace) -> Asking:
     base_url = arguments.url.rstrip("/")
+    credential = _measurement_credential(arguments)
     temperature = None if arguments.no_temperature else arguments.temperature
-    return Asking(base_url, arguments.model or first_model(base_url), temperature, arguments.max_tokens,
-                  request_extra(arguments.extra, arguments.without))
+    return Asking(base_url, arguments.model or first_model(base_url, credential), temperature, arguments.max_tokens,
+                  request_extra(arguments.extra, arguments.without), credential)
 
 
 def _show(document: dict, out: Path | None) -> None:
@@ -355,7 +365,8 @@ def _file_helper(arguments: argparse.Namespace, inputs: Sequence[Path | None]) -
     readable = [str(path.resolve()) for path in (*inputs, profile if profile.is_file() else None) if path]
     writable = (str(arguments.out.resolve().parent),) if arguments.out else ()
     image = arguments.helper_image or load_profile(arguments.profile).image
-    return Helper(arguments.via_network, image, writable, tuple(dict.fromkeys(readable)))
+    return Helper(arguments.via_network, image, writable, tuple(dict.fromkeys(readable)),
+                  _measurement_credential(arguments))
 
 
 def _prepare_store_helper(arguments: argparse.Namespace, network: str) -> Helper:
@@ -364,11 +375,12 @@ def _prepare_store_helper(arguments: argparse.Namespace, network: str) -> Helper
     profile = Path(arguments.profile).resolve()
     readable = (str(store.models_dir), *([str(profile.parent)] if profile.is_file() else []),
                 *(str(folder.resolve()) for folder in _model_data_dirs(arguments)))
-    image = arguments.helper_image or load_profile(arguments.profile).image
+    selected = load_profile(arguments.profile)
+    image = arguments.helper_image or selected.image
     # Even a read-only bind can leave a missing host directory owned by root and block a later fetch.
     store.root.mkdir(parents=True, exist_ok=True)
     store.models_dir.mkdir(parents=True, exist_ok=True)
-    return Helper(network, image, (str(store.root.resolve()),), readable)
+    return Helper(network, image, (str(store.root.resolve()),), readable, _credential(selected))
 
 
 def _store_options(arguments: argparse.Namespace) -> list[str]:

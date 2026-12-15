@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Mapping
@@ -30,6 +30,11 @@ class ModelArtifact:
     file: str                      # a file in the repository; empty when the whole folder is the checkpoint
     sha256: str | None = None
     footprint_gb: float | None = None   # memory the weights need; None until measured
+    companions: Mapping[str, str] = field(default_factory=dict)  # other shards beside file, by repository path
+
+    def named_files(self) -> dict[str, str | None]:
+        """The primary file first, followed by its companions. Empty for a whole repository."""
+        return {self.file: self.sha256, **self.companions} if self.file else {}
 
     def folder(self) -> str:
         """The checkpoint's folder in a models directory: the repository name without its organisation."""
@@ -77,7 +82,29 @@ def _checked(artifact: ModelArtifact) -> ModelArtifact:
         raise ValueError(f"repository {artifact.repo!r} is not of the form owner/name")
     if artifact.file and not is_inside_repository(artifact.file):
         raise ValueError(f"file {artifact.file!r} is not a path inside repository {artifact.repo}")
+    if not isinstance(artifact.companions, dict):
+        raise ValueError("companions must map shard paths to SHA-256 digests")
+    if artifact.companions:
+        _check_shards(artifact)
     return artifact
+
+
+def _check_shards(artifact: ModelArtifact) -> None:
+    if not artifact.file or artifact.file in artifact.companions:
+        raise ValueError("a split checkpoint needs a distinct primary file")
+    parent = PurePosixPath(artifact.file).parent
+    for name, digest in artifact.named_files().items():
+        _check_shard(parent, name, digest)
+
+
+def _check_shard(parent: PurePosixPath, name: str, digest: str | None) -> None:
+    path = PurePosixPath(name)
+    if not is_inside_repository(name) or path.parent != parent or str(path) != name:
+        raise ValueError(f"shard {name!r} must be a canonical path beside the primary file")
+    if not all(REPOSITORY_PART.fullmatch(part) for part in path.parts):
+        raise ValueError(f"unsafe shard name in the mount or digest manifest: {name!r}")
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError(f"shard {name!r} needs its SHA-256 digest")
 
 
 def is_inside_repository(path: object) -> bool:

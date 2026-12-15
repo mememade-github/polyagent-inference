@@ -13,6 +13,7 @@
 
 | Option | Status | Basis |
 |---|---|---|
+| `allow` Hangul, Latin, Greek, all positions on Magnitude | adopted | [Split characters and conflict with reasoning](../engines/magnitude.md#results). Disable the optional guard explicitly for tools, JSON objects or active reasoning. |
 | `allow` Hangul, Latin, Greek, answer phase | adopted | results below |
 | `forbid` Han, Hiragana, Katakana for Korean answers | tried, not adopted | left 18 of 48 free-text answers with letters of other scripts or symbols and raised Latin words from 5.0 to 9.0 per answer (round 4, scripts outside the repository) |
 | GBNF for either list on engines without a mask | adopted | [Basalt v0.7.3](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |

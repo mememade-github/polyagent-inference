@@ -4,7 +4,7 @@ The vLLM profiles serve a mixture-of-experts model with reasoning markers and a 
 
 ## Premises
 
-- Model data `src/polyagent_inference/models/data/qwen4-35b-a3b.json`: family `qwen4`, inputs `image`, traits `reasoning_markers` and `mtp_head`, markers `<think>` and `</think>`, two artifacts, `nvfp4-w4a16` and `basalt-nvfp4`.
+- Model data `src/polyagent_inference/models/data/qwen4-35b-a3b.json`: family `qwen4`, inputs `image`, traits `reasoning_markers` and `mtp_head`, markers `<think>` and `</think>`, three artifacts, `nvfp4-w4a16`, `basalt-nvfp4` and [`magnitude-nvfp4`](../engines/magnitude.md).
 - Checkpoint `TechPrototyper/Qwen4-35B-A3B-NVFP4-W4A16-vllm` at commit `4fde50260d4d362626f4f8a4527187393d6ee8d0`, fetched to `MODELS/Qwen4-35B-A3B-NVFP4-W4A16-vllm/` (REFERENCE.md, service commands; ARCHITECTURE.md section 6).
 - Served on vLLM `0.35.0rc1.dev499+gf07ca0633` ([../engines/vllm.md](../engines/vllm.md)); the `qwen4` family row adds `--trust-remote-code` and `--reasoning-parser qwen4`, and `--language-model-only` unless the profile opens image input, and KV cache precision adds `--attention-config.indexer_kv_dtype fp8` (D2, D11; ARCHITECTURE.md section 5).
 - The checkpoint's n-gram embedding tables stay in host memory by default (D8); the bundled profiles give the engine container 64 GB.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.parse
 from contextlib import closing
@@ -128,8 +129,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def _write_events(self, events: Iterable[bytes]) -> None:
         for event in events:
-            self.wfile.write(event)
-            self.wfile.flush()
+            try:
+                self.wfile.write(event)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                # Closing the event iterator releases the upstream stream and any admission slot.
+                print("client disconnected during a stream", file=sys.stderr)
+                return
 
     def _start(self, reply: Reply, headers: Mapping[str, str]) -> None:
         self.send_response(reply.status)

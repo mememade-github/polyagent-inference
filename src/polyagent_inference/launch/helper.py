@@ -40,6 +40,7 @@ class Helper:
     image: str
     writable: tuple[str, ...]           # host paths mounted read-write at the same path
     readable: tuple[str, ...]           # host paths mounted read-only at the same path
+    bearer_env: str | None = None        # inherited by name, only for a direct engine client
 
     def arguments(self, role: str, command: Sequence[str]) -> list[str]:
         """`docker run` on the engine's network only; nothing is published."""
@@ -56,7 +57,8 @@ class Helper:
                   *(f"{path}:{path}:ro" for path in (str(PACKAGE_SOURCE), *self.readable))]
         volumes = [text for mount in mounts for text in ("-v", mount)]
         user = ["--user", f"{os.getuid()}:{os.getgid()}"]      # files it writes into the store stay the caller's
-        return [verb, "--rm", "-i", "--name", NAME_PREFIX + role, *reach, *user, *volumes,
+        credential = ["-e", self.bearer_env] if self.bearer_env else []
+        return [verb, "--rm", "-i", "--name", NAME_PREFIX + role, *reach, *user, *volumes, *credential,
                 "-e", f"PYTHONPATH={PACKAGE_SOURCE}", "--entrypoint", "python3", self.image,
                 "-m", "polyagent_inference.cli", *command]
 

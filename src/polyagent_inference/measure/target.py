@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..http import get_object
+from ..http import destination, get_object
 
 MODELS_PATH = "/v1/models"
 MODELS_TIMEOUT_SECONDS = 60
@@ -13,9 +13,9 @@ LENGTH_LIMIT = "length"          # the finish reason of an answer cut at max_tok
 ERROR_CHARACTERS = 300           # how much of a failed answer's body a report keeps
 
 
-def first_model(base_url: str) -> str:
+def first_model(base_url: str, bearer_env: str | None = None) -> str:
     """The first model the endpoint lists: the profile's name on the gateway, the served name on an engine."""
-    listing = get_object(base_url + MODELS_PATH, MODELS_TIMEOUT_SECONDS)
+    listing = get_object(destination(base_url + MODELS_PATH, bearer_env), MODELS_TIMEOUT_SECONDS)
     if not listing or not listing.get("data"):
         raise RuntimeError(f"{base_url}{MODELS_PATH} lists no model; give --model")
     return listing["data"][0]["id"]

@@ -197,12 +197,12 @@ class GoneCaller:
         """Nothing to flush."""
 
 
-def test_the_server_closes_the_events_when_the_caller_has_gone(gateway, held, monkeypatch):
+def test_the_server_closes_the_events_when_the_caller_has_gone(gateway, held, monkeypatch, capsys):
     handler = GatewayHandler.__new__(GatewayHandler)
     handler.wfile = GoneCaller()
     monkeypatch.setattr(handler, "_start", lambda reply, headers: None, raising=False)
-    with pytest.raises(BrokenPipeError):
-        handler._send_events(held)
+    handler._send_events(held)
+    assert "client disconnected" in capsys.readouterr().err
     assert post(gateway, IMAGE, TEXT).status == 200
 
 

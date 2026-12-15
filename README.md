@@ -3,10 +3,10 @@
 Polyagent Inference serves local language models through three layers.
 
 1. An OpenAI-compatible API
-2. An inference framework that runs vLLM or Basalt
+2. An inference framework that runs vLLM, Basalt or Magnitude
 3. A model selected by the profile
 
-The service ships with no built-in authentication. It is meant for trusted
+The gateway has no built-in authentication. It is meant for trusted
 networks only, and an engine's port must be reachable only by the gateway.
 
 What works: a profile (JSON) names a model, a checkpoint, an engine release and
@@ -17,7 +17,7 @@ passes tool calls through where the engine release declares them for the
 model, and reports what it applied; `measure` and `evaluate` measure speed and
 multiple-choice accuracy against the gateway or an engine.
 
-The service bundles five Qwen4-35B-A3B profiles on one RTX 5090.
+The service bundles six Qwen4-35B-A3B profiles on one RTX 5090.
 Four run vLLM. One shares the card
 with other services. The dedicated profiles serve text, text with MTP
 speculative decoding, or text and images. The [Basalt v0.7.3 text profile](REFERENCE.md#basalt-on-one-rtx-5090)
@@ -25,7 +25,10 @@ uses DFlash 2 and an optional answer grammar with a separate Qwen4 pack on a
 dedicated RTX 5090. Switch off the grammar for tool calls or JSON output.
 For [strict tool arguments](knowledge/api/chat-completions.md#strict-function-arguments),
 check the profile's `strict_tool_choice` and `parallel_tool_calls` limits together.
-The third target, [Magnitude](knowledge/engines/magnitude.md), is in planning.
+The [Magnitude text profile](REFERENCE.md#magnitude-on-one-rtx-5090)
+runs the authenticated native inference server on a dedicated card with
+a split NVFP4 GGUF. See [engine selection](knowledge/engines/magnitude.md)
+for the request limits and measured workloads.
 The design is in [ARCHITECTURE.md](ARCHITECTURE.md);
 what is and is not implemented is in [PROJECT.md](PROJECT.md); the commands are
 in [REFERENCE.md](REFERENCE.md#service-commands).

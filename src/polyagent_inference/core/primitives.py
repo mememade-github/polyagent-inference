@@ -67,6 +67,7 @@ class Weights(Primitive):
     format: str            # checkpoint format as declared by ModelArtifact
     folder: str            # the checkpoint's folder in the models directory: the repository name
     file: str = ""         # a file inside that folder; empty when the folder is the checkpoint
+    shards: tuple[tuple[str, str], ...] = ()  # paths and SHA-256 digests, primary first, for split weights
 
     def slots(self) -> frozenset[str]:
         return frozenset({"weights"})

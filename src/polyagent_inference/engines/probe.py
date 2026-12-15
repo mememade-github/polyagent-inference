@@ -8,7 +8,7 @@ from typing import Callable
 
 from ..core.primitives import ImageInput
 from ..core.technique import Technique
-from ..http import OK_STATUS, request_json
+from ..http import destination, OK_STATUS, request_json
 from ..techniques.quality.script_guard import count_in, gbnf_outside, guarded_letters
 
 PROBE_TIMEOUT_SECONDS = 300
@@ -23,6 +23,7 @@ SCHEMA_PROMPT = "Name one animal and how many legs it has."
 # The grammar script_guard emits for the scripts of the bundled profiles, and a prompt that pulls toward them.
 GUARDED_SCRIPTS = ("han", "hiragana", "katakana")
 SCRIPT_PROMPT = "Write two sentences in Chinese about the sea."
+SPLIT_LETTERS_PROMPT = "Copy exactly once, with no other text or punctuation: ヅㄱ丂"
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class ProbeTarget:
     vocabulary: str = ""       # host path the checkpoint's vocabulary is read from, for probes that derive a mask
     images: ImageInput | None = None    # the profile's image input; None: a text-only launch
     techniques: frozenset[str] = frozenset()
+    bearer_env: str | None = None
 
     def uses(self, technique: type[Technique]) -> bool:
         return technique.name in self.techniques
@@ -59,14 +61,14 @@ class ProbeError(Exception):
 
 
 def get_json(target: ProbeTarget, path: str) -> dict:
-    status, body = request_json("GET", target.base_url + path, timeout=PROBE_TIMEOUT_SECONDS)
+    status, body = request_json("GET", destination(target.base_url + path, target.bearer_env), timeout=PROBE_TIMEOUT_SECONDS)
     if status != OK_STATUS or not isinstance(body, dict):
         raise ProbeError(f"GET {path} answered HTTP {status}")
     return body
 
 
 def post_json(target: ProbeTarget, path: str, body: dict) -> dict:
-    status, answer = request_json("POST", target.base_url + path, body, timeout=PROBE_TIMEOUT_SECONDS)
+    status, answer = request_json("POST", destination(target.base_url + path, target.bearer_env), body, timeout=PROBE_TIMEOUT_SECONDS)
     if status != OK_STATUS or not isinstance(answer, dict):
         raise ProbeError(f"POST {path} answered HTTP {status}: {str(answer)[:SHOWN_CHARACTERS]}")
     return answer
@@ -84,6 +86,13 @@ def refused_for(status: int, answer: object, reason: str) -> bool:
         error = answer.get("error", answer)
         answer = error.get("message") if isinstance(error, dict) else error
     return isinstance(answer, str) and reason in answer
+
+
+def split_letters_result(control: str, text: str, banned) -> ProbeResult:
+    """The two banned letters and allowed jamo span tokens on both Qwen4 packs under test."""
+    before, after = (count_in(value, banned) for value in (control, text))
+    passed = before > 0 and after == 0 and "ㄱ" in text
+    return ProbeResult("constraint_script_grammar", passed, f"banned {before} -> {after}, kept jamo={'ㄱ' in text}")
 
 
 def guarded(name: str, check: Callable[[ProbeTarget], ProbeResult]) -> Callable[[ProbeTarget], ProbeResult]:

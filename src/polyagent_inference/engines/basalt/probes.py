@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from ...http import request_json
-from ...techniques.quality.script_guard import ScriptGuard, count_in, gbnf_outside, guarded_letters
+from ...techniques.quality.script_guard import ScriptGuard, gbnf_outside, guarded_letters
 from ..output_probes import OutputProbes
 from ..probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeResult, ProbeTarget, get_json, guarded,
-                     matches_schema, post_json, refused_for)
+                     SPLIT_LETTERS_PROMPT, matches_schema, post_json, refused_for, split_letters_result)
 from ..tool_probes import ONE_CALL_PROMPT, WEATHER, ToolProbes, calls_of, well_formed
 from .adapter import MODELS_MOUNT, SERVED_MODEL_NAME
 
@@ -68,12 +68,9 @@ def constraint_script_grammar(target: ProbeTarget) -> ProbeResult:
     fields = {"grammar": gbnf_outside(letters.banned)}
     if not target.uses(ScriptGuard):
         return _grammar_disabled(target, fields)
-    prompt = "Copy exactly once, with no other text or punctuation: ヅㄱ丂"
-    control = _answer(target, prompt, **DIRECT)["choices"][0]["message"]["content"]
-    text = _answer(target, prompt, **DIRECT, **fields)["choices"][0]["message"]["content"]
-    before, after = (count_in(value, letters.banned) for value in (control, text))
-    passed = before > 0 and after == 0 and "ㄱ" in text
-    return ProbeResult("constraint_script_grammar", passed, f"banned {before} -> {after}, kept jamo={'ㄱ' in text}")
+    control = _answer(target, SPLIT_LETTERS_PROMPT, **DIRECT)["choices"][0]["message"]["content"]
+    text = _answer(target, SPLIT_LETTERS_PROMPT, **DIRECT, **fields)["choices"][0]["message"]["content"]
+    return split_letters_result(control, text, letters.banned)
 
 
 def _grammar_disabled(target: ProbeTarget, fields: dict) -> ProbeResult:

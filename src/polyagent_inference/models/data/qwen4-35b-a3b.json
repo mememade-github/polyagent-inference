@@ -30,6 +30,17 @@
       "file": "Qwen4-35B-A3B-NVFP4.basalt",
       "sha256": "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0",
       "footprint_gb": 19.4
+    },
+    {
+      "id": "magnitude-nvfp4",
+      "format": "gguf",
+      "repo": "magnitudedev/Qwen4-35B-A3B-GGUF",
+      "revision": "6205f4e2717c518d64219e7e67013b1553b12290",
+      "file": "NVFP4/Qwen4-35B-A3B-NVFP4-00001-of-00002.gguf",
+      "sha256": "64fc380fa0dfd00e7499d8188d1465a36bfeb5a649d1a3564ad2f9e518c75960",
+      "companions": {
+        "NVFP4/Qwen4-35B-A3B-NVFP4-00002-of-00002.gguf": "f80ab086850a8aa8e8090b7f0239155f695160f61fb1ff5a489c224d0428be56"
+      }
     }
   ],
   "sampling": {
