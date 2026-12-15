@@ -13,6 +13,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 ## Engines
 
 - [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the engine-wide launch options tried or not, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
+- [engines/magnitude.md](engines/magnitude.md) covers the third target, the 0.3.33 integration plan and the evidence needed before enabling a profile.
 - [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including [operating points](engines/basalt.md#choosing-between-dedicated-text-profiles), latency after long batches, paired accuracy, drafting and [grammar composition with tools](engines/basalt.md#guard-and-tool-composition).
 
 ## Models
