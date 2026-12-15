@@ -9,7 +9,7 @@ import pytest
 from fake_engine import MODEL, FakeEngine, capability, catalogue, constraint_capability, profile
 from polyagent_inference import cli
 from polyagent_inference.api import chat
-from polyagent_inference.api.chat import COMPLETIONS_PATH, ChatService
+from polyagent_inference.api.chat import COMPLETIONS_PATH
 from polyagent_inference.api.normalize import FIELDS, normalize
 from polyagent_inference.api.ops import OUTPUT_CHECKS
 from polyagent_inference.api.server import Gateway
@@ -19,15 +19,10 @@ from polyagent_inference.core.planner import Planner
 from polyagent_inference.core.primitives import Constraint, ToolCalls
 from polyagent_inference.core.request import RequestResolver
 from polyagent_inference.core.technique import registry
-from polyagent_inference.engines.common import tool_calls_lowering
-from polyagent_inference.engines.llamacpp.adapter import LlamaCpp
-from polyagent_inference.engines.sglang.adapter import SGLang
+from polyagent_inference.engines.common import tool_calls_lowering, tool_calls_problem
+from polyagent_inference.engines.basalt.adapter import Basalt
 from polyagent_inference.engines.vllm.adapter import VLLM
-from polyagent_inference.launch.store import Store
-from polyagent_inference.profiles.schema import profile_from_dict
-from thinker import THINKER, thinker_profile, thinker_store
-from tiny_gguf import HAN_MIDDLE, SPACE_HELLO, write_gguf
-from tiny_tokenizer import write_tokenizer_json
+from thinker import THINKER, guarded_chat, thinker_profile, thinker_store
 
 WEATHER = {"type": "function", "function": {"name": "get_weather", "description": "Weather of a city.",
                                             "parameters": {"type": "object", "properties": {"city": {"type": "string"}},
@@ -39,7 +34,6 @@ HISTORY = [{"role": "user", "content": "Weather in Seoul?"},
            {"role": "tool", "tool_call_id": "call_1", "content": "{\"temp_c\": -3}"}]
 JSON_FORMAT = {"type": "json_object"}
 BUILD = "0.35.0rc1.dev499+gf07ca0633"
-QWEN2 = dataclasses.replace(MODEL, family="qwen2")
 
 
 def body(**fields) -> dict:
@@ -130,56 +124,23 @@ def test_vllm_qwen4_plan_launches_the_tool_parser(tmp_path):
         True, "qwen4")
 
 
-def example_plan(capsys, profile, *options):
-    status = cli.main([*options, "plan", profile])
-    output = capsys.readouterr()
-    assert status == cli.SUCCESS, output.err
-    return json.loads(output.out)
-
-
-@pytest.fixture
-def sglang_plan(tmp_path, capsys):
-    write_tokenizer_json(tmp_path / "models" / "Qwen2.5-0.5B-Instruct", ["a", "中"], [], decoder={})
-    return example_plan(capsys, "example-sglang-chat", "--home", str(tmp_path))
-
-
-def test_sglang_example_launches_the_qwen_tool_parser(sglang_plan):
-    arguments = sglang_plan["launch"]["arguments"]
-    assert arguments[arguments.index("--tool-call-parser") + 1] == "qwen"
-
-
-def test_llamacpp_example_accepts_tools_through_the_chat_template(tmp_path, capsys):
-    store = Store(tmp_path / "home", tmp_path / "models")
-    checkpoint = cli.load_model("qwen2.5-0.5b-instruct").artifact("q4_k_m")
-    write_gguf(store.checkpoint_path(checkpoint), ["a", HAN_MIDDLE])
-    plan = example_plan(capsys, "example-chat", "--home", str(store.root), "--models-dir", str(store.models_dir))
-    assert plan["caller_fields"]["tools"] == [{
-        "via": "chat template", "evidence": "probe",
-        "limits": {"tool_choice": ["auto", "none"], "parallel_tool_calls": [True], "strict_tool_choice": []}}]
-
-
 def test_family_without_a_declaration_refuses_tools_with_the_reason():
-    declared = dataclasses.replace(capability(ToolCalls, "parser"), families=frozenset({"qwen2"}))
+    declared = dataclasses.replace(capability(ToolCalls, "parser"), families=frozenset({"qwen4"}))
     plan = Planner(FakeEngine([declared]), None, catalogue()).plan(profile(), MODEL)
     assert plan.caller_fields["tools"] == Unsupported("tools", ("family tiny is not declared for ToolCalls in fake 1",))
 
 
 # Limits per engine release.
 
-@pytest.mark.parametrize("engine, model, primitive", [
-    (LlamaCpp("b13043"), QWEN2, ToolCalls((WEATHER,), "required")),
-    (LlamaCpp("b13043"), QWEN2, ToolCalls((WEATHER,), NAMED)),
-    (LlamaCpp("b13043"), QWEN2, ToolCalls((WEATHER,), None, False)),
-    (SGLang("1.0.0"), QWEN2, ToolCalls((WEATHER,), "auto", False)),
-])
-def test_tool_use_the_release_does_not_honour_is_unsupported(engine, model, primitive):
-    assert isinstance(engine.resolve(primitive, model, None), Unsupported)
+def test_basalt_refuses_the_serial_tool_call_setting():
+    result = Basalt("0.7.3").resolve(ToolCalls((WEATHER,), "auto", False), THINKER, None)
+    assert isinstance(result, Unsupported)
 
 
 @pytest.mark.parametrize("engine, model, primitive", [
-    (LlamaCpp("b13043"), QWEN2, ToolCalls((WEATHER,), "auto", True)),
-    (LlamaCpp("b13043"), QWEN2, ToolCalls((WEATHER,), "none", False)),
-    (SGLang("1.0.0"), QWEN2, ToolCalls((WEATHER,), NAMED)),
+    (Basalt("0.7.3"), THINKER, ToolCalls((WEATHER,), "auto", True)),
+    (Basalt("0.7.3"), THINKER, ToolCalls((WEATHER,), "none", False)),
+    (Basalt("0.7.3"), THINKER, ToolCalls((WEATHER,), NAMED)),
     (VLLM(BUILD), THINKER, ToolCalls((WEATHER,), "required", False)),
 ])
 def test_tool_use_the_release_honours_resolves(engine, model, primitive):
@@ -222,14 +183,8 @@ def test_tool_choice_none_with_a_constraint_is_served():
     assert len(resolve(tools=[WEATHER], tool_choice="none", response_format=JSON_FORMAT).lowerings()) == 2
 
 
-# The gateway over the llama.cpp adapter, with the engine's transport stubbed.
+# The gateway over the vLLM adapter, with the engine's transport stubbed.
 
-PROFILE = {
-    "name": "tiny-chat", "model": "tiny", "checkpoint": "q",
-    "engine": {"name": "llamacpp", "release": "b13043", "image": "example/llama:b13043"},
-    "hardware": {"gpus": 0, "cpus": 2}, "serving": {"context_tokens": 64, "parallel": 1},
-    "techniques": [{"use": "script_guard", "params": {"forbid": ["Han"]}, "policy": "optional"}],
-}
 HAN_CALL = {"type": "function", "id": "abc", "function": {"name": "get_weather", "arguments": "{\"city\": \"中\"}"}}
 CALL_ANSWER = {"id": "c1", "object": "chat.completion", "created": 1,
                "choices": [{"index": 0, "finish_reason": "tool_calls",
@@ -245,12 +200,7 @@ CALL_STREAM = (b'data: {"id": "c1", "object": "chat.completion.chunk", "created"
 
 @pytest.fixture
 def gateway(tmp_path):
-    store = Store(tmp_path)
-    write_gguf(store.checkpoint_path(QWEN2.artifacts[0]), ["a", HAN_MIDDLE, SPACE_HELLO])
-    engine = LlamaCpp("b13043")
-    plan = Planner(engine, store, Catalogue(registry(), FIELDS, tuple(OUTPUT_CHECKS))).plan(
-        profile_from_dict(PROFILE), QWEN2)
-    return Gateway({"tiny-chat": ChatService(plan, engine, "http://engine.invalid:8080")})
+    return Gateway({"thinker-chat": guarded_chat(tmp_path)})
 
 
 @pytest.fixture
@@ -266,7 +216,7 @@ def sent(monkeypatch):
 
 
 def post(gateway, **fields):
-    request = {"model": "tiny-chat", "messages": [{"role": "user", "content": "hi"}], **fields}
+    request = {"model": "thinker-chat", "messages": [{"role": "user", "content": "hi"}], **fields}
     return gateway.post(COMPLETIONS_PATH, json.dumps(request).encode("utf-8"))
 
 
@@ -298,9 +248,9 @@ def test_tools_with_response_format_are_refused(gateway, sent):
     assert (reply.status, reply.body["error"]["code"], sent) == (400, "unrealizable", [])
 
 
-def test_required_tool_choice_is_refused_on_this_release(gateway, sent):
-    reply = post(gateway, tools=[WEATHER], tool_choice="required")
-    assert (reply.status, reply.body["error"]["code"]) == (400, "unsupported_field")
+def test_required_tool_choice_reaches_the_engine(gateway, sent):
+    post(gateway, tools=[WEATHER], tool_choice="required")
+    assert sent[0]["tool_choice"] == "required"
 
 
 @pytest.fixture
@@ -330,11 +280,11 @@ VLLM_ENGINE_REPLY = {**{key: value for key, value in VLLM_REPLY.items() if key !
                      "reasoning": "The user is asking me to use the get_weather tool."}
 VLLM_TEXT_REPLY = {"role": "assistant", "content": "Hello! 👋", "refusal": None, "audio": None, "function_call": None,
                    "reasoning_content": "The user is saying hello."}
-SGLANG_REPLY = {"role": "assistant", "content": "", "reasoning_content": None,
+INDEXED_REPLY = {"role": "assistant", "content": "", "reasoning_content": None,
                 "tool_calls": [{"id": "call_adcaa5efa8f440dc8e483dcb", "index": 0, "type": "function",
                                 "function": SEOUL_CALL}]}
-SGLANG_TEXT_REPLY = {"role": "assistant", "content": "서울의 현재 날씨는 -3도입니다.", "reasoning_content": None}
-LLAMACPP_REPLY = {"role": "assistant", "content": "",
+NULL_REASONING_REPLY = {"role": "assistant", "content": "서울의 현재 날씨는 -3도입니다.", "reasoning_content": None}
+PLAIN_REPLY = {"role": "assistant", "content": "",
                   "tool_calls": [{"type": "function", "function": SEOUL_CALL,
                                   "id": "eWgYCqA67qxXkPCaLeZBrdKs9T6tlbU2"}]}
 SENT_KEYS = {"role", "content", "tool_calls"}
@@ -348,13 +298,13 @@ def echoed(reply: dict) -> dict:
     return normalize({**body(), "messages": messages}).request.messages[1]
 
 
-@pytest.mark.parametrize("reply", [VLLM_REPLY, VLLM_ENGINE_REPLY, VLLM_TEXT_REPLY, SGLANG_REPLY, SGLANG_TEXT_REPLY,
-                                   LLAMACPP_REPLY])
+@pytest.mark.parametrize("reply", [VLLM_REPLY, VLLM_ENGINE_REPLY, VLLM_TEXT_REPLY, INDEXED_REPLY, NULL_REASONING_REPLY,
+                                   PLAIN_REPLY])
 def test_echoed_reply_keeps_only_the_keys_the_engines_take(reply):
     assert set(echoed(reply)) <= SENT_KEYS
 
 
-@pytest.mark.parametrize("reply", [VLLM_REPLY, SGLANG_REPLY, LLAMACPP_REPLY])
+@pytest.mark.parametrize("reply", [VLLM_REPLY, INDEXED_REPLY, PLAIN_REPLY])
 def test_echoed_calls_are_sent_without_their_index(reply):
     assert [set(call) for call in echoed(reply)["tool_calls"]] == [{"id", "type", "function"}]
 
@@ -395,19 +345,23 @@ def test_tool_choice_none_is_reported_as_not_sent():
 
 # The plan shows the declared incompatible combinations with their evidence.
 
-def test_plan_lists_the_incompatible_combination(sglang_plan):
-    combination = sglang_plan["incompatible"][0]
-    assert (combination["primitives"], combination["evidence"]) == ("Constraint with ToolCalls", "probe")
+def test_plan_lists_the_incompatible_combination(tmp_path, capsys):
+    status = cli.main(["--home", str(tmp_path), "plan", "qwen4-rtx5090-basalt-chat"])
+    output = capsys.readouterr()
+    assert status == cli.SUCCESS, output.err
+    combination = json.loads(output.out)["incompatible"][0]
+    assert (combination["primitives"], combination["evidence"]) == ("Constraint with ToolCalls", "doc")
 
 
-def test_strict_requires_a_release_declaration(gateway, sent):
+def test_strict_requires_a_release_declaration():
     closed = {**WEATHER["function"]["parameters"], "additionalProperties": False}
     tool = {"type": "function", "function": {**WEATHER["function"], "parameters": closed, "strict": True}}
-    reply = post(gateway, tools=[tool])
-    assert (reply.status, reply.body["error"]["code"], sent) == (400, "unsupported_field", [])
+    limits = {"tool_choice": ("auto",), "parallel_tool_calls": (True,)}
+    assert tool_calls_problem(limits, ToolCalls((tool,), "auto")) == (
+        "strict tool arguments are not declared for tool_choice auto")
 
 
-def test_inactive_strict_is_not_offered_to_the_llama_template(gateway, sent):
+def test_inactive_strict_is_not_offered_to_the_engine(gateway, sent):
     tool = {"type": "function", "function": {**WEATHER["function"], "strict": True}}
     post(gateway, tools=[tool], tool_choice="none", parallel_tool_calls=False)
     assert not set(sent[0]).intersection({"tools", "tool_choice", "parallel_tool_calls"})

@@ -3,6 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from polyagent_inference.api.chat import ChatService
+from polyagent_inference.api.normalize import FIELDS
+from polyagent_inference.api.ops import OUTPUT_CHECKS
+from polyagent_inference.core.plan import Catalogue
+from polyagent_inference.core.planner import Planner
+from polyagent_inference.core.technique import registry
+from polyagent_inference.engines.vllm.adapter import VLLM
 from polyagent_inference.launch.store import Store
 from polyagent_inference.models.spec import ModelArtifact, ModelSpec, ReasoningSpec, Trait
 from polyagent_inference.profiles.schema import profile_from_dict
@@ -33,3 +40,11 @@ def thinker_profile(*entries: dict, hardware: dict | None = None):
         "hardware": HARDWARE if hardware is None else hardware,
         "serving": {"context_tokens": 4096, "parallel": 4}, "techniques": list(entries),
     })
+
+
+def guarded_chat(root: Path, *entries: dict) -> ChatService:
+    profile = thinker_profile({"use": "script_guard", "params": {"forbid": ["Han"]}, "policy": "optional"}, *entries)
+    engine = VLLM(profile.release)
+    catalogue = Catalogue(registry(), FIELDS, tuple(OUTPUT_CHECKS))
+    plan = Planner(engine, thinker_store(root), catalogue).plan(profile, THINKER)
+    return ChatService(plan, engine, "http://engine.invalid:8080")

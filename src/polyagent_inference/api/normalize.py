@@ -37,7 +37,7 @@ TOOL_MESSAGE_KEYS = {"role", "content", "tool_call_id"}
 NULL = (type(None),)
 # Keys of the engines' own replies that a client echoes back when it appends a reply to the history, with the values
 # those replies held (the round-8 captures): vLLM `refusal`, `audio` and `function_call` (null) and the reasoning as
-# `reasoning_content` through the gateway or `reasoning` from the engine itself; SGLang `reasoning_content`.
+# `reasoning_content` through the gateway or `reasoning` from the engine itself.
 # They are accepted with these values and not sent on: reasoning text of an earlier turn is dropped.
 REPLY_ONLY_KEYS = {"refusal": NULL, "audio": NULL, "function_call": NULL,
                    "reasoning_content": (str, type(None)), "reasoning": (str, type(None))}

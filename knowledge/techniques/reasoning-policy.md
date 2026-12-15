@@ -21,8 +21,6 @@
 | Reasoning off (`effort` `none`) as the default | tried, not adopted | significantly lower accuracy (results); a caller can still ask for it |
 | Effort levels other than `none` and `high` | not tried | a profile per level and a paired `evaluate` |
 
-A reasoning budget on llama.cpp: [../engines/llamacpp.md](../engines/llamacpp.md).
-
 ## Results
 
 - Budget sweep with the product's `evaluate` (round 5 of [../operations/measurement.md](../operations/measurement.md), earlier guard rule; `qwen4-rtx5090-dedicated-chat`, concurrency 32, guard on), each against budget 256 at 0.722 (its repeat is on the measurement page): 64 0.650 (McNemar p 1.1e-4), 128 0.698 (p 0.19; one request of this run failed), 512 0.748 (p 0.13), reasoning off 0.582 (p 7.6e-10). The runs took 22, 33, 48 and 69 s for 64, 128, 256 and 512, and 6 s with reasoning off.
@@ -31,5 +29,5 @@ A reasoning budget on llama.cpp: [../engines/llamacpp.md](../engines/llamacpp.md
 
 ## Sources
 
-- ARCHITECTURE.md sections 5, 10, 13 (D5, D13, L5).
+- ARCHITECTURE.md sections 5, 10, 13 (D5, D13).
 - Rounds 4 and 5 of [../operations/measurement.md](../operations/measurement.md).

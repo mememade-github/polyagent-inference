@@ -26,12 +26,11 @@ GREEDY_REFUSAL = "n must be 1 when using greedy sampling"
 class OutputProbes:
     """The probes, for an engine that serves its model under `model`; `extra` goes into every request."""
 
-    model: str | None
+    model: str
     extra: Mapping[str, object] = field(default_factory=dict)
 
     def _body(self, fields: Mapping[str, object]) -> dict:
-        named = {"model": self.model} if self.model else {}
-        return {**named, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": ANSWER_TOKENS,
+        return {"model": self.model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": ANSWER_TOKENS,
                 **self.extra, **fields}
 
     def logprobs(self, target: ProbeTarget) -> ProbeResult:

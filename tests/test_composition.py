@@ -4,14 +4,14 @@ from dataclasses import replace
 
 import pytest
 
-from fake_engine import MODEL, catalogue, profile
+from fake_engine import MODEL, FakeEngine, capability, catalogue, constraint_capability, profile
 from tiny_gguf import HAN_MIDDLE, write_gguf
 from polyagent_inference.api.chat import ChatService
 from polyagent_inference.core.engine import Evidence, Incompatible, OutputCoverage
 from polyagent_inference.core.plan import RequestRejected
 from polyagent_inference.core.planner import Planner
-from polyagent_inference.core.primitives import Constraint, Sampling, TokenBias, TokenMask
-from polyagent_inference.engines.llamacpp.adapter import LlamaCpp
+from polyagent_inference.core.primitives import Constraint, LogProbs, Sampling, TokenBias, TokenMask
+from polyagent_inference.engines.common import JSON_FORMAT_FIELDS, request_lowering
 from polyagent_inference.engines.probe import SCHEMA_FORMAT
 from polyagent_inference.launch.store import Store
 from polyagent_inference.techniques.quality.sampling_preset import SamplingPreset
@@ -32,12 +32,13 @@ class SecondGuard(ScriptGuard):
     name = "second"
 
 
-class TinyEngine(LlamaCpp):
-    """Reuse the request encoding on an alphabet of single-character tokens, with test-only limits."""
+class TinyEngine(FakeEngine):
+    """The fixture counts masked and biased tokens against one shared limit."""
 
     def __init__(self, conflicts=(), limit=None, coverage=OutputCoverage.CHARACTERS):
-        super().__init__("b13043")
-        self.conflicts = conflicts
+        grammar = replace(constraint_capability("grammar", "grammar"), coverage=OutputCoverage.CHARACTERS)
+        super().__init__([grammar, constraint_capability("json_schema", "schema"), capability(LogProbs, "logprobs")],
+                         conflicts)
         self.limit = limit
         self.coverage = coverage
 
@@ -45,12 +46,26 @@ class TinyEngine(LlamaCpp):
         return [replace(item, coverage=self.coverage) if item.primitive is TokenMask else item
                 for item in super().capabilities()]
 
-    def incompatible(self):
-        return self.conflicts
+    def lower(self, capability, wanted):
+        item = wanted.primitive
+        if isinstance(item, Constraint) and item.kind == "json_schema":
+            return request_lowering(capability, JSON_FORMAT_FIELDS[item.kind](item.value))
+        if isinstance(item, Sampling):
+            return request_lowering(capability, dict(item.values))
+        if isinstance(item, TokenBias):
+            return request_lowering(capability, {"logit_bias": dict(item.bias)})
+        if isinstance(item, TokenMask):
+            return request_lowering(capability, {"logit_bias": dict.fromkeys(item.ids(), False)})
+        return super().lower(capability, wanted)
 
     def build_request(self, request, lowerings):
-        body = super().build_request(request, lowerings)
-        if self.limit is not None and len(body.get("logit_bias", [])) > self.limit:
+        body = {}
+        for lowering in lowerings:
+            if "logit_bias" in lowering.request:
+                body.setdefault("logit_bias", {}).update(lowering.request["logit_bias"])
+            else:
+                body.update(lowering.request)
+        if self.limit is not None and len(body.get("logit_bias", {})) > self.limit:
             raise RequestRejected("unrealizable", ["merged bias over limit"], "logit_bias")
         return body
 
@@ -82,7 +97,7 @@ def test_candidates_accept_exactly_the_same_alphabet(tmp_path):
 def test_preserves_caller_bias_when_first_candidate_conflicts(tmp_path):
     engine = TinyEngine([conflict(TokenMask, TokenBias)])
     prepared = service(tmp_path, engine)._prepare({**CHAT, **BIAS})
-    assert (prepared.engine_body["logit_bias"], "grammar" in prepared.engine_body) == ([[0, 1.0]], True)
+    assert (prepared.engine_body["logit_bias"], "grammar" in prepared.engine_body) == ({0: 1.0}, True)
 
 
 def test_only_selected_body_and_checks_reach_the_caller(tmp_path):
@@ -98,7 +113,7 @@ def test_only_selected_body_and_checks_reach_the_caller(tmp_path):
     report = reply.body["polyagent"]
     assert (len(sent), sent[0]["logit_bias"], "grammar" in sent[0], report["checks"],
             [entry["realization"] for entry in report["applied"]]) == (
-        1, [[0, 1.0]], True, [{"check": "script_count", "count": 0}], ["grammar"])
+        1, {0: 1.0}, True, [{"check": "script_count", "count": 0}], ["grammar"])
 
 
 def test_later_default_can_rule_out_the_first_choice(tmp_path):
@@ -148,7 +163,7 @@ def test_explicit_disable_keeps_one_observation_and_no_fallback(tmp_path):
     body = {**CHAT, **BIAS, "polyagent": {"techniques": {"script_guard": False}}}
     prepared = chat._prepare(body)
     assert (len(prepared.resolution.gateway), "grammar" in prepared.engine_body,
-            prepared.engine_body["logit_bias"]) == (1, False, [[0, 1.0]])
+            prepared.engine_body["logit_bias"]) == (1, False, {0: 1.0})
 
 
 def test_default_cannot_be_dropped_by_switching_to_an_overridden_slot(tmp_path):
@@ -166,13 +181,13 @@ def test_preference_cannot_change_acceptance_with_a_caller_format(tmp_path, guar
 
 
 def test_format_conflict_cannot_switch_to_a_token_only_mask(tmp_path):
-    chat = service(tmp_path, LlamaCpp("b13043"), guard=GrammarFirst)
+    chat = service(tmp_path, TinyEngine(coverage=OutputCoverage.TOKENS), guard=GrammarFirst)
     reply = chat.complete({**CHAT, "response_format": SCHEMA_FORMAT})
     assert (reply.status, reply.body["error"]["code"]) == (400, "unrealizable")
 
 
 def test_non_equivalent_grammar_is_excluded_from_the_launched_menu(tmp_path):
-    chat = service(tmp_path, LlamaCpp("b13043"))
+    chat = service(tmp_path, TinyEngine(coverage=OutputCoverage.TOKENS))
     assert [item.realization.name for item in chat.plan.menu["script_guard"]] == ["token_mask"]
 
 

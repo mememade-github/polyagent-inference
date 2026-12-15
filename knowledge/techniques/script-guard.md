@@ -5,8 +5,8 @@
 ## Premises
 
 - Rule and mask derivation: ARCHITECTURE.md section 4.3 (letters only, after NFKC; the tail rule for a token's own ending and for a pending shared tail, mask rule version 4; 95,944 of 248,077 Qwen4 ids masked for `allow` Hangul, Latin, Greek).
-- vLLM Qwen4 profiles: `allow` `["hangul", "latin", "greek"]`, phase `answer`, policy `optional`, realized as the vLLM plugin mask ([../engines/vllm.md](../engines/vllm.md)). Examples on Qwen2.5: `forbid` Han, Hiragana, Katakana on llama.cpp and SGLang.
-- The pending-tail rule needs the vLLM plugin (ARCHITECTURE.md section 6). On SGLang v1.0.0 and llama.cpp b13043 a banned letter can still be spelled byte by byte through a lead byte it shares with a permitted letter; the `script_count` output check counts what gets through on every engine.
+- vLLM Qwen4 profiles: `allow` `["hangul", "latin", "greek"]`, phase `answer`, policy `optional`, realized as the vLLM plugin mask ([../engines/vllm.md](../engines/vllm.md)).
+- The pending-tail rule needs the vLLM plugin (ARCHITECTURE.md section 6).
 - Limits of the tail rule on vLLM (ARCHITECTURE.md section 4.3): a request served with `skip_special_tokens: true` can join a banned letter's bytes across a special token, which the rule treats as ending the tail; the gateway's chat path keeps it `false` on the adopted build (D33). A prompt that ends inside a character whose tail only banned letters can complete is not followed; chat templates end in complete characters.
 
 ## Options
@@ -18,8 +18,8 @@
 | GBNF for either list on engines without a mask | adopted | [Basalt v0.7.3](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |
 | Regex or a custom grammar allowing Han only in glosses or reasoning | not tried | Compile for the pinned backend and generate against the real vocabulary. Include compatibility forms, Cyrillic, supplementary Han (Extension B), split bytes and the transition out of reasoning. Check JSON and tool conflicts before replacing the mask. |
 | The first `allow` tail rule | tried, not adopted | left 125 Hangul syllables and 29 of the 94 compatibility jamo unspellable on the Qwen4 vocabulary; replaced by the rule of section 4.3 |
-| GBNF when a `forbid` mask cannot be planned | adopted | Passed `constraint_script_grammar` on llama.cpp b13043 and the adopted vLLM build. It did not bind on [SGLang v1.0.0](../engines/sglang.md). Switching away from a planned mask requires equivalent coverage (ARCHITECTURE.md section 4.6). |
-| The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on both vocabularies with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
+| GBNF when a `forbid` mask cannot be planned | adopted | Passed `constraint_script_grammar` on the adopted vLLM build. Switching away from a planned mask requires equivalent coverage (ARCHITECTURE.md section 4.6). |
+| The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on the Qwen4 vocabulary with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
 | Banning, after a shared tail, only the tokens that complete a banned letter | not tried | set aside in design because it leaves the model free to enter tails only banned letters complete, which the decoder ends as U+FFFD; deciding it would need the round-11 leak run with it, counting banned letters and U+FFFD |
 | `logit_bias` on vLLM | not tried | at most 1024 entries, clamped to ±100, `SOFT` (D4) |
 | The mask over tool calls | adopted | calls stay well-formed under the mask; the guard keeps unwanted letters out of the arguments as well (results below) |
@@ -31,7 +31,7 @@ The regular-expression realization: [../api/chat-completions.md](../api/chat-com
 
 ### What a zero count means for tools
 
-The gateway counts letters in generated content and argument strings. Check any required exact value after assembling the complete call by choice and tool index and decoding its JSON once. A zero count can accompany a changed value, a literal escape sequence, or an unchanged value represented with JSON escapes. See [llama.cpp](../engines/llamacpp.md#guard-and-tool-arguments) and [Basalt](../engines/basalt.md#guard-and-tool-composition).
+The gateway counts letters in generated content and argument strings. Check any required exact value after assembling the complete call by choice and tool index and decoding its JSON once. A zero count can accompany a changed value, a literal escape sequence, or an unchanged value represented with JSON escapes. See [Basalt](../engines/basalt.md#guard-and-tool-composition).
 
 The [2026-12-15 MTP run](../operations/measurement.md#runs-cited-by-the-wiki) used `qwen4-rtx5090-dedicated-mtp-chat` with temperature 0, reasoning off, and `Call search_web with exactly this query, verbatim: X`. For `東京`, `大阪城` and `北京烤鸭` the mask yielded `[Tokyo]`, `Osaka Castle` and the literal characters `\u5317\u4eac\u70e4\u9e2d` after decoding. Every count was zero. With the mask off all three values matched the originals. The ordinary and streamed calls agreed. With MTP the byte-path probe found eight banned letters without the tail rule and zero with it in each mode, retaining the jamo. In another request with two choices at temperature 0.1 the first two log-probability alternatives included `中` for both choices while both output counts were zero. Both streamed choices finished before `[DONE]`.
 
@@ -45,7 +45,6 @@ Product commands, `qwen4-rtx5090-dedicated-chat`, round 6 (`a8524a1`; [../operat
 - A text analysis outside the repository (the product keeps no answer text), 96 answers: 0 such letters and 0 replacement characters with the guard on; 467 letters in 55 answers (451 Han) with it off.
 - During the concurrency-32 sweep the check counted 1 letter in 1 answer, consistent with the byte-by-byte path (before the tail rule); the text was not kept.
 - `evaluate` (KMMLU, 500 questions, concurrency 32): 0.718 with `--without script_guard`, against the guard-on run in the table of [../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md); McNemar p 0.079, within noise.
-- SGLang and the Qwen2.5 `forbid` mask: [../engines/sglang.md](../engines/sglang.md).
 
 Tool calls, round 8 ([../operations/measurement.md](../operations/measurement.md)), `qwen4-rtx5090-dedicated-chat` through the gateway, 24 prompts per arm with five tools (8 Korean, 8 English with one asking to keep Greek, 8 asking for Chinese or Japanese in an argument), 1,024 tokens, eight at a time, the profile's sampling (temperature 1.0), one run per arm. Well-formed is structural: HTTP 200, `finish_reason` `tool_calls`, known names, arguments a JSON object with the required keys, no call markup in `content`.
 
@@ -59,7 +58,7 @@ Tool calls, round 8 ([../operations/measurement.md](../operations/measurement.md
 
 The tail rule, round 11 ([../operations/measurement.md](../operations/measurement.md)); the old side is the plugin before the tail rule. The server runs used the Qwen4 profiles as they were at `038d2ff`: the dedicated profile with 32 sequences and the MTP profile with 8, where the bundled ones now have 48 and 12.
 
-- Reachability, outside the repository on the tree after the rebase onto `4e6b268`: a walk from no tail over every token the guard permits at each step, with the product's derived mask and tail rule and the plugin's own tail table, on Qwen4 (248,077 tokens) and Qwen2.5 (151,665). Banned letters reachable without the tail rule: 90,858 in `allow` (Hangul, Latin, Greek), 69,609 in `forbid` (Han, Hiragana, Katakana), on both vocabularies; with it 0, and no permitted letter lost (all 11,172 Hangul syllables, 94 compatibility jamo, 52 ASCII letters and 114 Greek letters in `allow`). The plugin's state matched the decoder's pending tail in every reachable state.
+- Reachability, outside the repository on the tree after the rebase onto `4e6b268`: a walk from no tail over every token the guard permits at each step, with the product's derived mask and tail rule and the plugin's own tail table, on Qwen4 (248,077 tokens). Banned letters reachable without the tail rule: 90,858 in `allow` (Hangul, Latin, Greek), 69,609 in `forbid` (Han, Hiragana, Katakana); with it 0, and no permitted letter lost (all 11,172 Hangul syllables, 94 compatibility jamo, 52 ASCII letters and 114 Greek letters in `allow`). The plugin's state matched the decoder's pending tail in every reachable state.
 - Characters that are not letters and lose their byte-by-byte spelling, Qwen4: 2,994 assigned characters in `allow` (37 of them under e3 80, the 10 Myanmar digits among others; most under f0) and 40 in `forbid` (all under e3). Whole tokens holding them stay open. Tail files: 10.9 KB (`allow`) and 4.5 KB (`forbid`) beside id files that keep their size.
 - Leaks, `qwen4-rtx5090-dedicated-chat`, concurrency 32, 2,048 answers per side to 24 prompts that invite Japanese and Chinese; the gateway's check and the product's `script_count` over the full text agreed on both sides:
 

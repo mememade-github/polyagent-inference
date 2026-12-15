@@ -12,7 +12,6 @@ IDENTIFY_TIMEOUT_SECONDS = 30
 HEALTH_PATH = "/health"
 # Where an engine reads the log-probabilities it returns, relative to a token mask: the `taken` limit of a declaration.
 BEFORE_MASK = "before the token mask"
-AFTER_MASK = "after the token mask"
 
 
 def check_limits(checks: Mapping[type, Callable], capability: Capability, primitive: Primitive) -> str | None:

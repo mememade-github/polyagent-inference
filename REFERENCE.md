@@ -73,7 +73,7 @@ models directory, `PROFILE` a profile file or the name of a bundled example,
 `NET` the engine's Docker network, `PUBLIC` a network that is not internal,
 `ENGINE` the engine container's name (`polyagent-inference-<profile name>`,
 at most 63 characters, or the profile is refused),
-`PORT` the engine's port (8080 llama.cpp or Basalt, 8000 vLLM, 30000 SGLang), `DEFS` a folder of
+`PORT` the engine's port (8080 Basalt, 8000 vLLM), `DEFS` a folder of
 your own model data files.
 
 ```bash
@@ -86,7 +86,6 @@ pai fetch PROFILE                  # when it must come first: ARCHITECTURE.md se
                                     # a token, if needed, only from HF_TOKEN; a failure names the file and its URL
 pai plan PROFILE                   # the plan as JSON, mounts as they will be bound; on rejection the reasons, exit 1
 pai render PROFILE --network NET   # the launch as a Compose document
-pai plan example-sglang-chat       # SGLang 1.0.0; needs the tokenizer.json of MODELS/Qwen2.5-0.5B-Instruct/
 pai up PROFILE --network NET       # start the engine, wait for health, check its release; prints the engine URL
 pai up PROFILE --network NET --check-in-network   # the same when NET is internal: the check runs in a helper on NET
                                     # a failed start or a release mismatch keeps the engine's log at STORE/logs/<container>-<UTC time>.log

@@ -5,21 +5,26 @@ import subprocess
 import pytest
 
 from polyagent_inference import cli
-from polyagent_inference.engines.llamacpp.adapter import LlamaCpp
+from polyagent_inference.engines.basalt.adapter import Basalt
 from polyagent_inference.launch.store import Store
 from polyagent_inference.models.spec import DATA_DIR, load_model
 from polyagent_inference.profiles.schema import EXAMPLES_DIR, load_profile
-from tiny_gguf import HAN_MIDDLE, write_gguf
 
-PROFILE = "example-chat"
-CONTAINER = "polyagent-inference-example-chat"
+PROFILE = "qwen4-rtx5090-basalt-chat"
+CONTAINER = f"polyagent-inference-{PROFILE}"
+
+
+def write_checkpoint(root):
+    profile = load_profile(PROFILE)
+    path = Store(root).checkpoint_path(load_model(profile.model).artifact(profile.checkpoint))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
 
 
 @pytest.fixture
 def docker_calls(tmp_path, monkeypatch):
     """Record Docker actions instead of running them; the store holds a tiny checkpoint."""
-    model = load_model(load_profile(PROFILE).model)
-    write_gguf(Store(tmp_path).checkpoint_path(model.artifacts[0]), ["a", HAN_MIDDLE])
+    write_checkpoint(tmp_path)
     calls = []
     monkeypatch.setattr(cli.docker, "create", lambda spec, placement: None)
     monkeypatch.setattr(cli.docker, "start", lambda name: calls.append(("start", name)))
@@ -39,40 +44,40 @@ def save_log(calls: list, name: str, folder):
 
 
 def up(tmp_path, running: str, monkeypatch) -> int:
-    monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: running)
+    monkeypatch.setattr(Basalt, "identify", lambda self, base_url: running)
     return cli.main(["--home", str(tmp_path), "up", PROFILE, "--models", str(tmp_path)])
 
 
 def test_release_mismatch_exits_non_zero(tmp_path, docker_calls, monkeypatch):
-    assert up(tmp_path, "b99999", monkeypatch) == cli.FAILURE
+    assert up(tmp_path, "0.7.99", monkeypatch) == cli.FAILURE
 
 
 def test_release_mismatch_keeps_the_log_then_removes_the_container(tmp_path, docker_calls, monkeypatch):
-    up(tmp_path, "b99999", monkeypatch)
+    up(tmp_path, "0.7.99", monkeypatch)
     assert docker_calls == [("start", CONTAINER), ("log", CONTAINER), ("down", CONTAINER)]
 
 
 def test_container_is_removed_even_when_its_log_cannot_be_saved(tmp_path, docker_calls, monkeypatch):
     (tmp_path / cli.LOGS_FOLDER).write_text("a file where the logs folder belongs", encoding="utf-8")
-    up(tmp_path, "b99999", monkeypatch)
+    up(tmp_path, "0.7.99", monkeypatch)
     assert docker_calls == [("start", CONTAINER), ("log", CONTAINER), ("down", CONTAINER)]
 
 
 def test_mismatch_message_survives_a_log_that_cannot_be_saved(tmp_path, docker_calls, monkeypatch, capsys):
     (tmp_path / cli.LOGS_FOLDER).write_text("a file where the logs folder belongs", encoding="utf-8")
-    up(tmp_path, "b99999", monkeypatch)
+    up(tmp_path, "0.7.99", monkeypatch)
     assert capsys.readouterr().err == (
-        "error: the engine reports release b99999, the profile declares b13043; "
+        "error: the engine reports release 0.7.99, the profile declares 0.7.3; "
         f"container {CONTAINER} removed; its log could not be saved: [Errno 17] File exists: '{tmp_path / 'logs'}'\n")
 
 
 def test_release_mismatch_message_names_both_releases(tmp_path, docker_calls, monkeypatch, capsys):
-    up(tmp_path, "b99999", monkeypatch)
-    assert "reports release b99999, the profile declares b13043" in capsys.readouterr().err
+    up(tmp_path, "0.7.99", monkeypatch)
+    assert "reports release 0.7.99, the profile declares 0.7.3" in capsys.readouterr().err
 
 
 def test_matching_release_keeps_the_container(tmp_path, docker_calls, monkeypatch):
-    up(tmp_path, "b13043", monkeypatch)
+    up(tmp_path, "0.7.3", monkeypatch)
     assert docker_calls == [("start", CONTAINER)]
 
 
@@ -93,7 +98,7 @@ def pinned_marker() -> dict:
 def up_with_volume(tmp_path, marker: subprocess.CompletedProcess, monkeypatch) -> None:
     """`up` with a volume whose `cat` of the checkpoint's marker gives this result."""
     monkeypatch.setattr(cli.docker, "docker", lambda *arguments: marker)
-    monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: "b13043")
+    monkeypatch.setattr(Basalt, "identify", lambda self, base_url: "0.7.3")
     cli.main(["--home", str(tmp_path), "up", PROFILE, "--models", "models-volume"])
 
 
@@ -134,12 +139,12 @@ def port_taken(docker_calls, monkeypatch):
 
 
 def test_a_failed_docker_start_keeps_the_log_then_removes_the_container(tmp_path, port_taken, monkeypatch):
-    up(tmp_path, "b13043", monkeypatch)
+    up(tmp_path, "0.7.3", monkeypatch)
     assert port_taken == [("log", CONTAINER), ("down", CONTAINER)]
 
 
 def test_a_failed_docker_start_exits_non_zero_naming_the_cause(tmp_path, port_taken, monkeypatch, capsys):
-    status = up(tmp_path, "b13043", monkeypatch)
+    status = up(tmp_path, "0.7.3", monkeypatch)
     assert (status, "port is already allocated; container " + CONTAINER + " removed" in capsys.readouterr().err) \
         == (cli.FAILURE, True)
 
@@ -149,15 +154,15 @@ def test_a_failed_docker_create_removes_no_container(tmp_path, docker_calls, mon
         raise RuntimeError("docker create failed: the container name is already in use")
 
     monkeypatch.setattr(cli.docker, "create", name_in_use)
-    up(tmp_path, "b13043", monkeypatch)
+    up(tmp_path, "0.7.3", monkeypatch)
     assert docker_calls == []
 
 
 def test_undeclared_release_in_the_profile_is_refused(tmp_path, capsys):
     profile = tmp_path / "other-release.json"
-    profile.write_text(load_profile_text().replace('"b13043"', '"b99999"'), encoding="utf-8")
+    profile.write_text(load_profile_text().replace('"0.7.3"', '"0.7.99"'), encoding="utf-8")
     cli.main(["--home", str(tmp_path), "plan", str(profile)])
-    assert "no declarations for release 'b99999'" in capsys.readouterr().err
+    assert "no declarations for release '0.7.99'" in capsys.readouterr().err
 
 
 def load_profile_text() -> str:
@@ -167,13 +172,13 @@ def load_profile_text() -> str:
 # `identify` and `up --check-in-network`: the host cannot reach an engine on an internal network.
 
 def test_identify_compares_the_reported_release(monkeypatch, capsys):
-    monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: "b13043")
+    monkeypatch.setattr(Basalt, "identify", lambda self, base_url: "0.7.3")
     cli.main(["identify", PROFILE, "--engine-url", "http://engine.invalid:8080"])
-    assert "engine reports release b13043; the profile declares b13043" in capsys.readouterr().out
+    assert "engine reports release 0.7.3; the profile declares 0.7.3" in capsys.readouterr().out
 
 
 def test_identify_fails_on_another_release(monkeypatch):
-    monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: "b1")
+    monkeypatch.setattr(Basalt, "identify", lambda self, base_url: "0.7.1")
     assert cli.main(["identify", PROFILE, "--engine-url", "http://engine.invalid:8080"]) == cli.FAILURE
 
 
@@ -181,7 +186,7 @@ def test_identify_gives_up_after_its_timeout(monkeypatch, capsys):
     def unreachable(self, base_url):
         raise OSError("refused")
 
-    monkeypatch.setattr(LlamaCpp, "identify", unreachable)
+    monkeypatch.setattr(Basalt, "identify", unreachable)
     cli.main(["identify", PROFILE, "--engine-url", "http://engine.invalid:8080", "--timeout", "0"])
     assert "did not report its release in time" in capsys.readouterr().err
 
@@ -302,9 +307,8 @@ def test_check_in_network_without_a_network_starts_nothing(tmp_path, docker_call
 
 
 def test_serve_refuses_an_engine_of_another_release(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(LlamaCpp, "identify", lambda self, base_url: "b1")
-    model = load_model(load_profile(PROFILE).model)
-    write_gguf(Store(tmp_path).checkpoint_path(model.artifacts[0]), ["a", HAN_MIDDLE])
+    monkeypatch.setattr(Basalt, "identify", lambda self, base_url: "0.7.1")
+    write_checkpoint(tmp_path)
     status = cli.main(["--home", str(tmp_path), "serve", PROFILE, "--engine-url", "http://engine.invalid:8080"])
     assert (status, "not serving" in capsys.readouterr().err) == (cli.FAILURE, True)
 
@@ -313,15 +317,14 @@ def test_serve_refuses_an_engine_of_another_release(tmp_path, monkeypatch, capsy
 
 @pytest.fixture
 def own_model(tmp_path):
-    """A model data file of the operator's: the bundled Qwen2.5 data under another name, and a profile naming it."""
+    """A model data file of the operator's: the bundled Qwen4 data under another name, and a profile naming it."""
     folder = tmp_path / "model-data"
     folder.mkdir()
-    data = json.loads((DATA_DIR / "qwen2.5-0.5b-instruct.json").read_text())
+    data = json.loads((DATA_DIR / "qwen4-35b-a3b.json").read_text())
     (folder / "my-qwen.json").write_text(json.dumps({**data, "name": "my-qwen"}), encoding="utf-8")
     profile = json.loads(load_profile_text())
     (tmp_path / "mine.json").write_text(json.dumps({**profile, "name": "mine", "model": "my-qwen"}), encoding="utf-8")
-    model = load_model(load_profile(PROFILE).model)
-    write_gguf(Store(tmp_path).checkpoint_path(model.artifacts[0]), ["a", HAN_MIDDLE])
+    write_checkpoint(tmp_path)
     return folder
 
 
@@ -331,11 +334,11 @@ def test_a_model_in_the_model_data_dir_is_planned(tmp_path, own_model, capsys):
 
 
 def test_a_model_name_defined_twice_names_both_files(tmp_path, own_model, capsys):
-    (own_model / "qwen2.5-0.5b-instruct.json").write_text("{}", encoding="utf-8")
+    (own_model / "qwen4-35b-a3b.json").write_text("{}", encoding="utf-8")
     cli.main(["--home", str(tmp_path), "--model-data-dir", str(own_model), "plan", PROFILE])
     error = capsys.readouterr().err
-    assert (str(own_model / "qwen2.5-0.5b-instruct.json") in error,
-            str(DATA_DIR / "qwen2.5-0.5b-instruct.json") in error) == (True, True)
+    assert (str(own_model / "qwen4-35b-a3b.json") in error,
+            str(DATA_DIR / "qwen4-35b-a3b.json") in error) == (True, True)
 
 
 def test_the_model_data_dir_is_passed_to_the_helper(tmp_path, own_model, docker_calls, helper_runs):
@@ -361,7 +364,7 @@ def test_a_helper_mounts_the_model_data_dir_read_only_and_receives_it(tmp_path, 
 
 
 UNSAFE_ARTIFACT_FIELDS = [("repo", value) for value in (
-    "Qwen/Qwen2.5-0.5B-Instruct-GGUF/", "Qwen", "Qwen/a/b", "/Qwen/a", "Qwen/", "Qwen/.", "Qwen/..", "./a",
+    "Qwen/Qwen4-35B-A3B/", "Qwen", "Qwen/a/b", "/Qwen/a", "Qwen/", "Qwen/.", "Qwen/..", "./a",
     "Qwen/a b", "Qwen/a\n", "Qwen/a\0", "Qwen/a:b")] + [("file", value) for value in (
     "../x.gguf", "a/../../x.gguf", "/etc/x.gguf", ".", "x\0.gguf")]
 

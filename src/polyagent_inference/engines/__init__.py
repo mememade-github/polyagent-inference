@@ -6,19 +6,15 @@ from typing import Callable, Mapping
 from ..core.engine import Engine
 from .basalt import probes as basalt_probes
 from .basalt.adapter import Basalt
-from .llamacpp import probes as llamacpp_probes
-from .llamacpp.adapter import LlamaCpp
 from .probe import ProbeResult, ProbeTarget
-from .sglang import probes as sglang_probes
-from .sglang.adapter import SGLang
 from .vllm import probes as vllm_probes
 from .vllm.adapter import VLLM
 
-ADAPTERS: Mapping[str, type[Engine]] = {"basalt": Basalt, "llamacpp": LlamaCpp, "sglang": SGLang, "vllm": VLLM}
+ADAPTERS: Mapping[str, type[Engine]] = {"basalt": Basalt, "vllm": VLLM}
 Probes = Mapping[str, Callable[[ProbeTarget], ProbeResult]]
 PROBES: Mapping[str, Probes] = {
     "basalt": basalt_probes.PROBES,
-    "llamacpp": llamacpp_probes.PROBES, "sglang": sglang_probes.PROBES, "vllm": vllm_probes.PROBES}
+    "vllm": vllm_probes.PROBES}
 # The probes of an engine that declares image input, for a launch that opens it and for a text-only launch.
 IMAGE_PROBES: Mapping[str, Probes] = {"vllm": vllm_probes.IMAGE_PROBES}
 TEXT_ONLY_PROBES: Mapping[str, Probes] = {"vllm": vllm_probes.TEXT_ONLY_PROBES}

@@ -14,7 +14,6 @@
 | `nvfp4` | adopted | most KV cache tokens at equal speed and accuracy |
 | Engine default (`auto`) | tried, not adopted | about half the tokens |
 | `fp8` | tried, not adopted | about three quarters of the `nvfp4` tokens at equal speed |
-| KV cache precision on llama.cpp or SGLang | not tried | documented (L6 `-ctk`, `-ctv`; S5), not declared by those adapters; a declaration, a launch and a `measure` comparison |
 
 ## Results
 
@@ -23,5 +22,5 @@
 
 ## Sources
 
-- ARCHITECTURE.md sections 5, 13 (D11, L6, S5).
+- ARCHITECTURE.md sections 5, 13 (D11).
 - Rounds 4 and 5 of [../operations/measurement.md](../operations/measurement.md).

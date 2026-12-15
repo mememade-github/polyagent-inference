@@ -1,4 +1,4 @@
-"""The gateway over the llama.cpp adapter, with the engine's HTTP transport stubbed."""
+"""The gateway over the vLLM adapter, with the engine's HTTP transport stubbed."""
 import http.client as http_client
 import io
 import json
@@ -7,29 +7,12 @@ import urllib.error
 
 import pytest
 
-from fake_engine import MODEL
 from polyagent_inference.api import chat
-from polyagent_inference.api.chat import COMPLETIONS_PATH, ChatService
-from polyagent_inference.api.normalize import FIELDS
-from polyagent_inference.api.ops import OUTPUT_CHECKS
+from polyagent_inference.api.chat import COMPLETIONS_PATH
 from polyagent_inference.api.server import LISTEN_BACKLOG, Gateway, make_server
 from polyagent_inference.http import decoded
-from polyagent_inference.core.plan import Catalogue
-from polyagent_inference.core.planner import Planner
-from polyagent_inference.core.technique import registry
-from polyagent_inference.engines.llamacpp.adapter import LlamaCpp
-from polyagent_inference.launch.store import Store
-from polyagent_inference.profiles.schema import profile_from_dict
-from tiny_gguf import HAN_MIDDLE, SPACE_HELLO, write_gguf
+from thinker import guarded_chat
 
-PROFILE = {
-    "name": "tiny-chat", "model": "tiny", "checkpoint": "q",
-    "engine": {"name": "llamacpp", "release": "b13043", "image": "example/llama:b13043"},
-    "hardware": {"gpus": 0, "cpus": 2}, "serving": {"context_tokens": 64, "parallel": 1},
-    "techniques": [{"use": "script_guard", "params": {"forbid": ["Han"]}, "policy": "optional"},
-                   {"use": "sampling_preset", "params": {"task": "chat"}}],
-}
-HAN_TOKEN = 1
 ANSWER = "中a"
 ENGINE_ANSWER = {"id": "c1", "object": "chat.completion", "created": 1, "timings": {"predicted_n": 2},
                  "choices": [{"index": 0, "message": {"role": "assistant", "content": ANSWER},
@@ -39,17 +22,13 @@ STREAM = (b'data: {"id": "c1", "object": "chat.completion.chunk", "created": 1, 
           b'data: {"id": "c1", "object": "chat.completion.chunk", "created": 1, '
           b'"choices": [{"index": 0, "delta": {"content": "a"}, "finish_reason": "stop"}]}\n\n'
           b"data: [DONE]\n\n")
-REQUEST = {"model": "tiny-chat", "messages": [{"role": "user", "content": "hi"}], "temperature": 0}
+REQUEST = {"model": "thinker-chat", "messages": [{"role": "user", "content": "hi"}], "temperature": 0}
 
 
 @pytest.fixture
 def services(tmp_path):
-    store = Store(tmp_path)
-    write_gguf(store.checkpoint_path(MODEL.artifacts[0]), ["a", HAN_MIDDLE, SPACE_HELLO])
-    engine = LlamaCpp("b13043")
-    catalogue = Catalogue(registry(), FIELDS, tuple(OUTPUT_CHECKS))
-    plan = Planner(engine, store, catalogue).plan(profile_from_dict(PROFILE), MODEL)
-    return {"tiny-chat": ChatService(plan, engine, "http://engine.invalid:8080")}
+    service = guarded_chat(tmp_path, {"use": "sampling_preset", "params": {"task": "chat"}})
+    return {"thinker-chat": service}
 
 
 @pytest.fixture
@@ -75,7 +54,7 @@ def post(gateway, extra=None):
 
 
 def test_report_names_the_profile(gateway, sent):
-    assert post(gateway).body["polyagent"]["profile"] == "tiny-chat"
+    assert post(gateway).body["polyagent"]["profile"] == "thinker-chat"
 
 
 def test_report_counts_forbidden_characters_that_got_through(gateway, sent):
@@ -84,7 +63,7 @@ def test_report_counts_forbidden_characters_that_got_through(gateway, sent):
 
 def test_report_names_the_realization_and_its_evidence(gateway, sent):
     assert post(gateway).body["polyagent"]["applied"][0] == {
-        "technique": "script_guard", "realization": "token_mask", "via": "logit_bias",
+        "technique": "script_guard", "realization": "token_mask", "via": "plugin:token_mask",
         "evidence": "probe", "guarantee": "hard"}
 
 
@@ -97,9 +76,10 @@ def test_header_marks_a_technique_switched_off(gateway, sent):
     assert reply.headers["X-Polyagent-Applied"] == "script_guard=off; sampling_preset=preset"
 
 
-def test_mask_reaches_the_engine_body(gateway, sent):
+def test_mask_reaches_the_engine_body(gateway, sent, services):
     post(gateway)
-    assert sent[0]["logit_bias"] == [[HAN_TOKEN, False]]
+    assert sent[0]["vllm_xargs"]["polyagent_mask_all"] == [services["thinker-chat"].plan.menu[
+        "script_guard"][0].primitives[0].masks[0].key]
 
 
 def test_engine_only_fields_are_not_returned(gateway, sent):
@@ -107,7 +87,7 @@ def test_engine_only_fields_are_not_returned(gateway, sent):
 
 
 def test_answer_carries_the_profile_as_model(gateway, sent):
-    assert post(gateway).body["model"] == "tiny-chat"
+    assert post(gateway).body["model"] == "thinker-chat"
 
 
 def test_engine_error_status_becomes_502(gateway, monkeypatch):
@@ -132,7 +112,7 @@ def test_unknown_model_is_404(gateway, sent):
     assert (reply.status, reply.body["error"]["code"]) == (404, "model_not_found")
 
 
-@pytest.mark.parametrize("model", [["tiny-chat"], 5, ""])
+@pytest.mark.parametrize("model", [["thinker-chat"], 5, ""])
 def test_a_model_that_is_not_a_name_is_400(gateway, sent, model):
     reply = post(gateway, {"model": model})
     assert (reply.status, reply.body["error"]["param"]) == (400, "model")
@@ -197,12 +177,12 @@ def test_engine_refusal_carries_the_engine_message(gateway, monkeypatch):
     assert post(gateway).body["error"]["message"] == "the engine rejected the request: too long"
 
 
-SGLANG_REFUSAL = {"object": "error", "message": "max_completion_tokens is too large: 1000000.",
+TOP_LEVEL_REFUSAL = {"object": "error", "message": "max_completion_tokens is too large: 1000000.",
                   "type": "BadRequestError", "param": None, "code": 400}
 
 
 def test_engine_refusal_with_a_top_level_message_carries_that_message(gateway, monkeypatch):
-    monkeypatch.setattr(chat, "request_json", lambda *arguments, **options: (400, SGLANG_REFUSAL))
+    monkeypatch.setattr(chat, "request_json", lambda *arguments, **options: (400, TOP_LEVEL_REFUSAL))
     assert post(gateway).body["error"]["message"] == (
         "the engine rejected the request: max_completion_tokens is too large: 1000000.")
 
@@ -277,7 +257,7 @@ def test_ambiguous_or_invalid_token_ids_never_reach_an_adapter(gateway, sent, bi
 
 def test_a_unique_decimal_token_id_is_normalized_once(gateway, sent):
     post(gateway, {"logit_bias": {"002": -30}})
-    assert [2, -30] in sent[0]["logit_bias"]
+    assert sent[0]["logit_bias"] == {"2": -30}
 
 
 def test_store_true_is_refused_because_nothing_is_stored(gateway, sent):
@@ -310,7 +290,7 @@ def test_a_developer_message_passes_to_a_release_that_renders_it(gateway, sent):
 
 @pytest.fixture
 def no_developer(services, monkeypatch):
-    monkeypatch.setattr(services["tiny-chat"].engine, "renders_developer", lambda: False)
+    monkeypatch.setattr(services["thinker-chat"].engine, "renders_developer", lambda: False)
 
 
 def test_a_developer_message_goes_as_system_to_a_release_that_drops_it(gateway, sent, no_developer):
@@ -324,9 +304,9 @@ def test_the_report_says_a_developer_message_went_as_system(gateway, sent, no_de
 
 
 def test_the_engine_fingerprint_is_passed_on(gateway, monkeypatch):
-    answer = {**ENGINE_ANSWER, "system_fingerprint": "b13043-6606b17dd"}
+    answer = {**ENGINE_ANSWER, "system_fingerprint": "test-fingerprint"}
     monkeypatch.setattr(chat, "request_json", lambda *arguments, **options: (200, answer))
-    assert post(gateway).body["system_fingerprint"] == "b13043-6606b17dd"
+    assert post(gateway).body["system_fingerprint"] == "test-fingerprint"
 
 
 def test_body_that_is_not_an_object_is_400(gateway):
@@ -360,7 +340,7 @@ def test_health_page_answers_ok(server):
 
 
 def test_models_page_lists_the_profile(server):
-    assert [model["id"] for model in json.loads(http(server, "GET", "/v1/models")[2])["data"]] == ["tiny-chat"]
+    assert [model["id"] for model in json.loads(http(server, "GET", "/v1/models")[2])["data"]] == ["thinker-chat"]
 
 
 def test_a_model_entry_carries_created(server):
@@ -368,7 +348,7 @@ def test_a_model_entry_carries_created(server):
 
 
 def test_a_served_model_has_its_own_page(server):
-    assert json.loads(http(server, "GET", "/v1/models/tiny-chat")[2]) == json.loads(
+    assert json.loads(http(server, "GET", "/v1/models/thinker-chat")[2]) == json.loads(
         http(server, "GET", "/v1/models")[2])["data"][0]
 
 
@@ -378,13 +358,14 @@ def test_a_model_no_profile_serves_has_no_page(server):
 
 
 def test_the_plan_lists_only_the_response_formats_the_request_schema_accepts(server):
-    fields = json.loads(http(server, "GET", "/polyagent/plan")[2])["tiny-chat"]["caller_fields"]
-    assert [accepted["via"] for accepted in fields["response_format"]] == ["response_format"]
+    fields = json.loads(http(server, "GET", "/polyagent/plan")[2])["thinker-chat"]["caller_fields"]
+    assert [accepted["via"] for accepted in fields["response_format"]] == [
+        "response_format [enable_in_reasoning unset]"]
 
 
 def test_plan_page_shows_the_technique_domain(server):
     plans = json.loads(http(server, "GET", "/polyagent/plan")[2])
-    assert plans["tiny-chat"]["techniques"]["script_guard"]["domain"] == "quality"
+    assert plans["thinker-chat"]["techniques"]["script_guard"]["domain"] == "quality"
 
 
 def test_unknown_page_is_404(server):
@@ -488,5 +469,5 @@ def test_a_stream_cut_by_the_connection_ends_with_the_gateways_error_event(gatew
 
 
 def test_a_complete_stream_passes_the_engine_fingerprint(gateway, monkeypatch):
-    events = streamed(gateway, monkeypatch, engine_chunk(finish="stop", system_fingerprint="b13043-6606b17dd") + DONE)
-    assert json.loads(events[0][len("data:"):])["system_fingerprint"] == "b13043-6606b17dd"
+    events = streamed(gateway, monkeypatch, engine_chunk(finish="stop", system_fingerprint="test-fingerprint") + DONE)
+    assert json.loads(events[0][len("data:"):])["system_fingerprint"] == "test-fingerprint"

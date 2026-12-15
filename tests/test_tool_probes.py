@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from polyagent_inference.engines import tool_probes
+from polyagent_inference.engines import probe
 from polyagent_inference.engines.probe import ProbeTarget, guarded
 from polyagent_inference.engines.tool_probes import ToolProbes
 
@@ -27,7 +27,7 @@ def engine(monkeypatch):
         sent.append(body)
         return queue.pop(0)
 
-    monkeypatch.setattr(tool_probes, "request_json", respond)
+    monkeypatch.setattr(probe, "request_json", respond)
     return queue, sent
 
 
@@ -77,32 +77,11 @@ def test_parallel_false_sends_the_switch(engine):
     assert [body["parallel_tool_calls"] for body in engine[1]] == [False, True]
 
 
-LLAMA_REFUSAL = "Cannot use response_format or json_schema with tools."
 SCHEMA_BOUND = json.dumps({"name": "dog", "count": 4})
 
 
-def run_refusing(engine, *answers) -> bool:
-    """The combination probe of a release that refuses the pair with `LLAMA_REFUSAL`."""
-    engine[0].extend(answers)
-    return guarded("tools_with_response_format", ToolProbes(None, LLAMA_REFUSAL).tools_with_response_format)(
-        TARGET).passed
-
-
-def test_combination_passes_on_the_releases_own_refusal(engine):
-    assert run_refusing(engine, (400, {"error": {"code": 400, "message": LLAMA_REFUSAL}}))
-
-
-def test_combination_fails_on_an_unrelated_refusal(engine):
-    assert not run_refusing(engine, (400, {"error": {"message": "max_tokens is too large"}}))
-
-
-def test_combination_fails_when_the_expected_refusal_is_only_echoed(engine):
-    body = {"error": {"message": "max_tokens is too large"}, "request_echo": LLAMA_REFUSAL}
-    assert not run_refusing(engine, (400, body))
-
-
-def test_combination_fails_when_a_refusing_release_answers(engine):
-    assert not run_refusing(engine, (200, answer(content=SCHEMA_BOUND, finish="stop")))
+def test_combination_fails_on_a_refusal(engine):
+    assert not run(engine, "tools_with_response_format", (400, {"error": {"message": "max_tokens is too large"}}))
 
 
 def test_combination_passes_when_only_the_constraint_holds(engine):

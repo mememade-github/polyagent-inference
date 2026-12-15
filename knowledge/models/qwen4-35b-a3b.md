@@ -37,5 +37,5 @@ The vLLM profiles serve a mixture-of-experts model with reasoning markers and a 
 
 ## Sources
 
-- Model data and profiles at commit `0d65a7b`; ARCHITECTURE.md sections 4.1, 5, 6, 13 (D2, D8, D11).
+- [Model data](../../src/polyagent_inference/models/data/qwen4-35b-a3b.json), [bundled profiles](../../src/polyagent_inference/profiles/examples) and ARCHITECTURE.md sections 4.1, 5, 6 and 13 (D2, D8, D11).
 - Rounds 5, 6 and 9 of [../operations/measurement.md](../operations/measurement.md).

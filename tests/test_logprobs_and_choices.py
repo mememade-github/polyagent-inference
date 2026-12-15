@@ -1,14 +1,12 @@
 """`logprobs`, `top_logprobs` and `n`: the schema, the declarations per release, the vLLM greedy refusal, the report of
 where log-probabilities are read, and the gateway's checks over every choice (ARCHITECTURE.md sections 4.4, 5, 7, 8)."""
-import dataclasses
 import io
 import json
 
 import pytest
 
-from fake_engine import MODEL
 from polyagent_inference.api import chat
-from polyagent_inference.api.chat import COMPLETIONS_PATH, ChatService
+from polyagent_inference.api.chat import COMPLETIONS_PATH
 from polyagent_inference.api.normalize import FIELDS, normalize
 from polyagent_inference.api.ops import OUTPUT_CHECKS
 from polyagent_inference.api.server import Gateway
@@ -19,15 +17,11 @@ from polyagent_inference.core.primitives import Choices, LogProbs, Sampling
 from polyagent_inference.core.request import RequestResolver
 from polyagent_inference.core.technique import registry
 from polyagent_inference.engines import output_probes
-from polyagent_inference.engines.llamacpp.adapter import LlamaCpp
+from polyagent_inference.engines.basalt.adapter import Basalt
 from polyagent_inference.engines.output_probes import OutputProbes
 from polyagent_inference.engines.probe import ProbeTarget, guarded
-from polyagent_inference.engines.sglang.adapter import SGLang
 from polyagent_inference.engines.vllm.adapter import VLLM
-from polyagent_inference.launch.store import Store
-from polyagent_inference.profiles.schema import profile_from_dict
-from thinker import THINKER, thinker_profile, thinker_store
-from tiny_gguf import HAN_MIDDLE, SPACE_HELLO, write_gguf
+from thinker import THINKER, guarded_chat, thinker_profile, thinker_store
 
 BUILD = "0.35.0rc1.dev499+gf07ca0633"
 
@@ -67,26 +61,22 @@ def test_refused_field(fields, param):
 
 # Declarations: every release carries both; where log-probabilities are read relative to a mask differs.
 
-QWEN2 = dataclasses.replace(MODEL, family="qwen2")
 
 
-@pytest.mark.parametrize("engine, model, taken", [
-    (LlamaCpp("b13043"), QWEN2, "before the token mask"), (SGLang("1.0.0"), QWEN2, "after the token mask"),
-    (VLLM(BUILD), THINKER, "before the token mask")])
-def test_each_release_declares_where_it_reads_log_probabilities(engine, model, taken):
-    assert engine.declared(LogProbs, model)[0].limits == {"taken": taken}
+@pytest.mark.parametrize("engine", [VLLM(BUILD), Basalt("0.7.3")])
+def test_each_release_declares_where_it_reads_log_probabilities(engine):
+    assert engine.declared(LogProbs, THINKER)[0].limits == {"taken": "before the token mask"}
 
 
-@pytest.mark.parametrize("engine, model", [(LlamaCpp("b13043"), QWEN2), (SGLang("1.0.0"), QWEN2),
-                                           (VLLM(BUILD), THINKER)])
-def test_each_release_sends_the_standard_fields(engine, model):
-    lowerings = [engine.resolve(primitive, model, None) for primitive in (LogProbs(3), Choices(2))]
+def test_vllm_sends_the_standard_fields():
+    engine = VLLM(BUILD)
+    lowerings = [engine.resolve(primitive, THINKER, None) for primitive in (LogProbs(3), Choices(2))]
     body = engine.build_request(ChatRequest("m", ({"role": "user", "content": "hi"},)), lowerings)
     assert (body["logprobs"], body["top_logprobs"], body["n"]) == (True, 3, 2)
 
 
 def test_top_logprobs_is_left_out_when_not_given():
-    lowering = LlamaCpp("b13043").resolve(LogProbs(None), QWEN2, None)
+    lowering = VLLM(BUILD).resolve(LogProbs(None), THINKER, None)
     assert lowering.request == {"logprobs": True}
 
 
@@ -121,14 +111,8 @@ def test_greedy_condition_reads_only_a_zero_temperature():
             combination.present([Choices(2), Sampling((("top_p", 0.5),))])) == (True, False)
 
 
-# The gateway over llama.cpp: bounds, the report and the checks of every choice.
+# The gateway over vLLM: bounds, the report and the checks of every choice.
 
-PROFILE = {
-    "name": "tiny-chat", "model": "tiny", "checkpoint": "q",
-    "engine": {"name": "llamacpp", "release": "b13043", "image": "example/llama:b13043"},
-    "hardware": {"gpus": 0, "cpus": 2}, "serving": {"context_tokens": 64, "parallel": 2},
-    "techniques": [{"use": "script_guard", "params": {"forbid": ["Han"]}, "policy": "optional"}],
-}
 TWO_ANSWERS = {"id": "c1", "object": "chat.completion", "created": 1, "usage": {"completion_tokens": 3},
                "choices": [{"index": 0, "message": {"role": "assistant", "content": "中a"}, "finish_reason": "stop"},
                            {"index": 1, "message": {"role": "assistant", "content": "a"}, "finish_reason": "stop"}]}
@@ -146,12 +130,7 @@ INTERLEAVED = (chunk(0, "a") + chunk(1, "中") + chunk(0, "b", "stop") + chunk(1
 
 @pytest.fixture
 def gateway(tmp_path):
-    store = Store(tmp_path)
-    write_gguf(store.checkpoint_path(QWEN2.artifacts[0]), ["a", HAN_MIDDLE, SPACE_HELLO])
-    engine = LlamaCpp("b13043")
-    plan = Planner(engine, store, Catalogue(registry(), FIELDS, tuple(OUTPUT_CHECKS))).plan(
-        profile_from_dict(PROFILE), QWEN2)
-    return Gateway({"tiny-chat": ChatService(plan, engine, "http://engine.invalid:8080")})
+    return Gateway({"thinker-chat": guarded_chat(tmp_path)})
 
 
 @pytest.fixture
@@ -167,7 +146,7 @@ def sent(monkeypatch):
 
 
 def post(gateway, **fields):
-    request = {"model": "tiny-chat", "messages": [{"role": "user", "content": "hi"}], **fields}
+    request = {"model": "thinker-chat", "messages": [{"role": "user", "content": "hi"}], **fields}
     return gateway.post(COMPLETIONS_PATH, json.dumps(request).encode("utf-8"))
 
 
@@ -187,7 +166,7 @@ def test_n_reaches_the_engine(gateway, sent):
 
 
 def test_more_choices_than_the_profile_runs_at_once_are_refused(gateway, sent):
-    reply = post(gateway, n=3)
+    reply = post(gateway, n=5)
     assert (reply.status, reply.body["error"]["param"], sent) == (400, "n", [])
 
 

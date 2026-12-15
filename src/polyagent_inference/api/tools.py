@@ -17,7 +17,7 @@ FUNCTION_KEYS = {"name", "description", "parameters", "strict"}
 OPTIONAL_FUNCTION_TYPES = {"description": (str,), "parameters": (dict,), "strict": (bool, type(None))}
 TOOL_CHOICES = ("auto", "none", "required")
 CALL_KEYS = {"id", "type", "function"}
-# SGLang v1.0.0 numbers each call it returns (`index`, S13); a client that sends the reply back as history keeps it.
+# Clients can echo numbered calls in the assistant history.
 CALL_REPLY_KEYS = {"index"}
 CALL_FUNCTION_KEYS = {"name", "arguments"}
 

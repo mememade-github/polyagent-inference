@@ -44,7 +44,7 @@ def engine_streams(monkeypatch):
 
 
 def measured(port: int, capsys, *options: str) -> dict:
-    cli.main(["measure", "example-chat", "--url", f"http://127.0.0.1:{port}", "--requests", "2", *options])
+    cli.main(["measure", "qwen4-rtx5090-basalt-chat", "--url", f"http://127.0.0.1:{port}", "--requests", "2", *options])
     return json.loads(capsys.readouterr().out)
 
 
@@ -72,7 +72,7 @@ def test_warmup_failure_fails_the_command_but_leaves_the_measured_level_eligible
     streams = iter((b"", ENGINE_STREAM))
     monkeypatch.setattr(load, "open_stream", lambda url, body: io.BytesIO(next(streams)))
     out = tmp_path / "result.json"
-    status = cli.main(["measure", "example-chat", "--url", "http://gateway.invalid", "--model", "m",
+    status = cli.main(["measure", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m",
                        "--requests", "1", "--slo-ttft-p99", "60", "--out", str(out)])
     report = json.loads(out.read_text(encoding="utf-8"))
     assert (status, report["warmup"]["errors"], report["slo"]["best_concurrency"]) == (cli.FAILURE, 1, 1)
@@ -83,7 +83,7 @@ def test_no_warmup_sends_only_the_levels(server, engine_streams, capsys):
 
 
 def test_model_defaults_to_the_first_the_gateway_lists(server, engine_streams, capsys):
-    assert measured(server, capsys)["model"] == "tiny-chat"
+    assert measured(server, capsys)["model"] == "thinker-chat"
 
 
 def test_check_counts_come_from_the_gateway_report(server, engine_streams, capsys):
@@ -103,7 +103,7 @@ def test_without_sends_the_switch(monkeypatch, capsys):
         return io.BytesIO(ENGINE_STREAM)
 
     monkeypatch.setattr(load, "open_stream", stream)
-    cli.main(["measure", "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--requests", "1",
+    cli.main(["measure", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m", "--requests", "1",
               "--without", "script_guard"])
     assert bodies[0]["polyagent"] == SWITCH["polyagent"]
 
@@ -218,7 +218,7 @@ def test_a_level_with_a_failed_request_meets_no_objective():
 
 
 def test_fewer_requests_than_a_concurrency_level_is_refused(capsys):
-    status = cli.main(["measure", "example-chat", "--url", "http://gateway.invalid", "--model", "m",
+    status = cli.main(["measure", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m",
                        "--concurrency", "1,8", "--requests", "4"])
     assert (status, "fewer than concurrency 8" in capsys.readouterr().err) == (cli.FAILURE, True)
 
@@ -299,13 +299,13 @@ def answering_b(monkeypatch):
 
 
 def evaluated(questions, capsys, *options: str) -> dict:
-    cli.main(["evaluate", "example-chat", "--url", "http://gateway.invalid", "--model", "m",
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m",
               "--questions", str(questions), *options])
     return json.loads(capsys.readouterr().out)
 
 
 def test_evaluation_counts_a_cut_response_body_per_question(cut_stream, questions, capsys):
-    cli.main(["evaluate", "example-chat", "--url", cut_stream, "--model", "m", "--questions", str(questions)])
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", cut_stream, "--model", "m", "--questions", str(questions)])
     assert json.loads(capsys.readouterr().out)["errors"] == len(QUESTIONS)
 
 
@@ -343,7 +343,7 @@ def test_no_temperature_leaves_the_profile_sampling(questions, sent_bodies, caps
 def test_failed_question_names_its_id_and_reason_but_not_its_text(questions, monkeypatch, capsys):
     refusal = {"error": {"message": "too long"}}
     monkeypatch.setattr(choice, "request_json", lambda method, url, body=None, timeout=600: (400, refusal))
-    cli.main(["evaluate", "example-chat", "--url", "http://gateway.invalid", "--model", "m",
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m",
               "--questions", str(questions)])
     err = capsys.readouterr().err
     assert ("question q0 failed: HTTP 400: too long" in err, "secret" in err) == (True, False)
@@ -356,7 +356,7 @@ def write_questions(tmp_path, *items) -> Path:
 
 
 def evaluation_error(path, capsys, *options: str) -> str:
-    cli.main(["evaluate", "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--questions", str(path),
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m", "--questions", str(path),
               *options])
     return capsys.readouterr().err
 
@@ -395,7 +395,7 @@ def test_question_without_an_answer_is_an_error_naming_its_line(tmp_path, capsys
     path = tmp_path / "questions.jsonl"
     path.write_text(json.dumps(QUESTIONS[0]) + "\n" + json.dumps({"id": "x", "question": "q", "options": []}) + "\n",
                     encoding="utf-8")
-    cli.main(["evaluate", "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--questions", str(path)])
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m", "--questions", str(path)])
     assert f"{path}:2: missing ['answer']" in capsys.readouterr().err
 
 
@@ -434,7 +434,7 @@ def helper_runs(monkeypatch):
 
 
 def test_measure_in_network_forwards_the_sweep(helper_runs, tmp_path):
-    cli.main(["--home", str(tmp_path), "measure", "example-chat", "--url", "http://engine:8080",
+    cli.main(["--home", str(tmp_path), "measure", "qwen4-rtx5090-basalt-chat", "--url", "http://engine:8080",
               "--concurrency", "1,4", "--via-network", "net", "--helper-image", "python:3"])
     command = helper_runs[0][1]
     assert command[command.index("--concurrency") + 1] == "1,4"
@@ -443,20 +443,20 @@ def test_measure_in_network_forwards_the_sweep(helper_runs, tmp_path):
 def test_evaluate_in_network_mounts_only_the_files_it_names(helper_runs, questions, tmp_path):
     out = tmp_path / "results" / "run.jsonl"
     out.parent.mkdir()
-    cli.main(["--home", str(tmp_path / "store"), "evaluate", "example-chat", "--url", "http://engine:8080",
+    cli.main(["--home", str(tmp_path / "store"), "evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://engine:8080",
               "--questions", str(questions), "--out", str(out), "--via-network", "net", "--helper-image", "python:3"])
     helper = helper_runs[0][0]
     assert (helper.readable, helper.writable) == ((str(questions.resolve()),), (str(out.parent.resolve()),))
 
 
 def test_a_missing_input_file_is_an_error_before_the_helper_runs(helper_runs, tmp_path, capsys):
-    cli.main(["evaluate", "example-chat", "--url", "http://engine:8080", "--questions", str(tmp_path / "none.jsonl"),
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://engine:8080", "--questions", str(tmp_path / "none.jsonl"),
               "--via-network", "net", "--helper-image", "python:3"])
     assert (helper_runs, "not found" in capsys.readouterr().err) == ([], True)
 
 
 def test_a_missing_out_folder_is_an_error_before_the_helper_runs(helper_runs, questions, tmp_path, capsys):
-    cli.main(["evaluate", "example-chat", "--url", "http://engine:8080", "--questions", str(questions),
+    cli.main(["evaluate", "qwen4-rtx5090-basalt-chat", "--url", "http://engine:8080", "--questions", str(questions),
               "--out", str(tmp_path / "absent" / "run.jsonl"), "--via-network", "net", "--helper-image", "python:3"])
     assert helper_runs == []
 
@@ -498,7 +498,7 @@ def sent_requests(monkeypatch):
 @pytest.mark.parametrize("extra", ['{"n": 2}', '{"n": 0}', '{"n": true}', '{"n": 1.0}'])
 def test_more_than_one_choice_is_refused_before_any_request(command, more, extra, sent_requests, capsys):
     with pytest.raises(SystemExit) as caught:
-        cli.main([command, "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--extra", extra, *more])
+        cli.main([command, "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m", "--extra", extra, *more])
     assert (caught.value.code != 0, "n must be 1" in capsys.readouterr().err, sent_requests) == (True, True, [])
 
 
@@ -511,7 +511,7 @@ def test_one_choice_given_explicitly_is_kept():
 @pytest.mark.parametrize("extra", ['{"tools": []}', '{"tool_choice": "auto"}'])
 def test_tools_are_refused_before_any_request(command, more, extra, sent_requests, capsys):
     with pytest.raises(SystemExit) as caught:
-        cli.main([command, "example-chat", "--url", "http://gateway.invalid", "--model", "m", "--extra", extra, *more])
+        cli.main([command, "qwen4-rtx5090-basalt-chat", "--url", "http://gateway.invalid", "--model", "m", "--extra", extra, *more])
     assert (caught.value.code != 0, "is refused" in capsys.readouterr().err, sent_requests) == (True, True, [])
 
 

@@ -1,4 +1,4 @@
-"""Planning rules of ARCHITECTURE.md section 4.6 that the llama.cpp adapter cannot exercise, on a fake engine."""
+"""Planning rules of ARCHITECTURE.md section 4.6, on a fake engine."""
 import pytest
 
 from fake_engine import (FakeEngine, MODEL, catalogue, constraint_capability, grammar, mask, profile,

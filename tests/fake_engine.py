@@ -1,4 +1,4 @@
-"""A small engine and small techniques for planner tests. They exercise rules the llama.cpp adapter cannot."""
+"""A small engine and small techniques for planner tests."""
 from __future__ import annotations
 
 from dataclasses import dataclass
