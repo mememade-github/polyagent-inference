@@ -218,3 +218,46 @@ def test_schema_of_one_tool_does_not_apply_to_another(gateway, monkeypatch):
     monkeypatch.setattr(chat, "request_json", lambda *args: (200, response))
     reply = post(gateway, tools=[tool(), tool(name="loose", strict=False)])
     assert reply.body["choices"] == response["choices"]
+
+
+BOUNDED = {
+    "type": "object",
+    "properties": {"path": {"type": "string", "pattern": r"^/docs/[a-zA-Z0-9_-]{1,64}\.txt$"},
+                   "version": {"type": "integer", "minimum": 1, "maximum": 2147483647}},
+    "required": ["path", "version"], "additionalProperties": False,
+}
+
+
+@pytest.mark.parametrize("path, version, expected", [
+    ("/docs/x.txt", 1, 200), ("/docs/" + "Z" * 64 + ".txt", 2147483647, 200),
+    ("/docs/x.txt", 0, 502), ("/docs/x.txt", True, 502), ("/docs/x.txt", 2147483648, 502),
+    ("/docs/x.txt\n", 1, 502), ("/docs/" + "a" * 65 + ".txt", 1, 502), ("/docs/../x.txt", 1, 502),
+])
+def test_constraints_are_preserved_and_applied_after_decoding(gateway, monkeypatch, path, version, expected):
+    def generate(method, url, body):
+        assert body["tools"] == [tool(BOUNDED)]
+        assert body["parallel_tool_calls"] is False
+        return 200, answer(call(json.dumps({"path": path, "version": version})))
+
+    monkeypatch.setattr(chat, "request_json", generate)
+    reply = post(gateway, tools=[tool(BOUNDED)], parallel_tool_calls=False)
+    assert reply.status == expected
+
+
+def test_escaped_invalid_path_is_held_until_the_final_stream_check(gateway, monkeypatch):
+    first = event({"tool_calls": [{"index": 0, **call(r'{"path":"/docs/a\u00')}]})
+    rest = event({"tool_calls": [{"index": 0, "function": {"arguments": '2fb.txt","version":1}'}}]}, "tool_calls")
+    data = stream(gateway, monkeypatch, first + rest + DONE, tools=[tool(BOUNDED)])
+    assert b"invalid_tool_call" in data and b"weather" not in data and DONE not in data
+
+
+@pytest.mark.parametrize("field", [
+    {"type": "string", "pattern": "^(a+)+$"},
+    {"type": "string", "pattern": "^[a-z]{5,2}$"},
+    {"type": "integer", "minimum": True},
+    {"type": "integer", "minimum": 3, "maximum": 2},
+])
+def test_unusable_constraints_are_rejected_before_generation(gateway, sent, field):
+    schema = {**PARAMETERS, "properties": {"city": field}}
+    reply = post(gateway, tools=[tool(schema)])
+    assert (reply.status, sent) == (400, [])

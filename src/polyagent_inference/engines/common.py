@@ -1,7 +1,7 @@
 """What every adapter needs alike: limit checks, request lowerings and response fields shared across engines."""
 from __future__ import annotations
 
-from typing import Callable, Mapping
+from typing import Callable, Iterator, Mapping
 
 from ..core.engine import Capability, ChatRequest, LaunchPatch, Lowering
 from ..core.primitives import (Choices, Constraint, KVCachePrecision, LogProbs, Primitive, Speculation,
@@ -58,10 +58,24 @@ def fields_problem(limits: Mapping[str, object], primitive) -> str | None:
     return f"field(s) {unknown} not carried"
 
 
+def _value_constraints(schema: Mapping) -> Iterator[str]:
+    yield from {"pattern", "minimum", "maximum"}.intersection(schema)
+    if "items" in schema:
+        yield from _value_constraints(schema["items"])
+    for nested in schema.get("properties", {}).values():
+        yield from _value_constraints(nested)
+
+
+def _strict_constraints(tools: ToolCalls) -> set[str]:
+    functions = (tool["function"] for tool in tools.tools)
+    return {key for function in functions if function.get("strict")
+            for key in _value_constraints(function["parameters"])}
+
+
 def tool_calls_problem(limits: Mapping[str, object], primitive: ToolCalls) -> str | None:
     """Limit keys: "tool_choice", the tool choice kinds the engine honours; "parallel_tool_calls", the values it
-    honours; "strict_tool_choice", choices with native argument constraints. With tool choice `none` the gateway
-    sends no tool fields."""
+    honours; "strict_tool_choice", choices with native argument constraints;
+    "strict_constraints", additional value constraints. With choice `none` the gateway sends no tool fields."""
     if not primitive.acts():
         return None
     kind = primitive.choice_kind()
@@ -69,6 +83,9 @@ def tool_calls_problem(limits: Mapping[str, object], primitive: ToolCalls) -> st
         return f"tool_choice {kind} is not honoured (honoured: {', '.join(limits['tool_choice'])})"
     if primitive.strict_names() and kind not in limits.get("strict_tool_choice", ()):
         return f"strict tool arguments are not declared for tool_choice {kind}"
+    missing = _strict_constraints(primitive).difference(limits.get("strict_constraints", ()))
+    if missing:
+        return f"strict parameter constraints not declared: {', '.join(sorted(missing))}"
     if primitive.parallel is not None and primitive.parallel not in limits["parallel_tool_calls"]:
         return f"parallel_tool_calls {str(primitive.parallel).lower()} is not honoured"
     return None

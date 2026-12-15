@@ -332,3 +332,15 @@ def test_duplicate_request_fields_cannot_silently_replace_the_model(setup):
     invalid = Lowering(setup.engine.capabilities()[0], request={"model": "other"})
     with pytest.raises(ValueError, match="repeated Basalt request fields.*model"):
         setup.engine.build_request(request, [invalid])
+
+
+def test_basalt_accepts_bounded_integers_but_refuses_nested_patterns(gateway):
+    item = {"type": "integer", "minimum": -4, "maximum": -2}
+    schema = {"type": "object", "properties": {"values": {"type": "array", "items": item}},
+              "required": ["values"], "additionalProperties": False}
+    tool = {"type": "function", "function": {"name": "submit", "parameters": schema, "strict": True}}
+    body = {**REQUEST, **OFF, "tools": [tool]}
+    assert gateway._prepare(body).engine_body["tools"] == [tool]
+    schema["properties"]["values"]["items"] = {"type": "string", "pattern": "^[A-Z]{2,4}$"}
+    reply = gateway.complete(body)
+    assert reply.status == 400 and "pattern" in reply.body["error"]["message"]

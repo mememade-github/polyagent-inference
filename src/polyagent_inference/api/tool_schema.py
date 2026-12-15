@@ -1,4 +1,4 @@
-"""The strict function schema subset shared by the verified tool parsers.
+"""Strict function arguments. Each engine separately declares its native constraints.
 
 Only schemas we can also check on the caller's decoded arguments are admitted.
 This is independent of the schema for response_format.
@@ -7,13 +7,19 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Iterator
 
 from .rejection import reject
 
 VALUE_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool}
 KEYS = {"object": {"properties", "required", "additionalProperties"}, "array": {"items"},
-        "string": {"enum"}, "number": set(), "integer": set(), "boolean": set()}
+        "string": {"enum", "pattern"}, "number": set(), "integer": {"minimum", "maximum"}, "boolean": set()}
+# One bounded ASCII class between literal affixes. No nested repetition, groups or engine-specific escapes.
+AFFIX = r"(?:[A-Za-z0-9_/-]|\\\.)*"
+ASCII_CLASS = r"\[(?:a-z|A-Z|0-9|[A-Za-z0-9_])+-?\]"
+BOUNDS = r"\{([0-9]{1,3}),([0-9]{1,3})\}"
+PATTERN = re.compile(rf"\^{AFFIX}{ASCII_CLASS}{BOUNDS}{AFFIX}\$")
 ANNOTATIONS = {"title", "description"}
 
 
@@ -39,8 +45,27 @@ def _check_schema(where: str, schema: object) -> None:
         _check_object(where, schema)
     if kind == "array":
         _check_schema(f"{where}.items", schema.get("items"))
+    if kind == "integer":
+        _check_bounds(where, schema)
+    if "pattern" in schema:
+        _check_pattern(where, schema)
     if "enum" in schema:
         _check_enum(f"{where}.enum", schema["enum"])
+
+
+def _check_pattern(where: str, schema: dict) -> None:
+    text = schema["pattern"]
+    match = PATTERN.fullmatch(text) if isinstance(text, str) else None
+    if not match or "enum" in schema or int(match[1]) > int(match[2]):
+        raise reject(f"{where}.pattern", "expected one bounded ASCII class between anchored literals, without enum")
+
+
+def _check_bounds(where: str, schema: dict) -> None:
+    for key in ("minimum", "maximum"):
+        if key in schema and type(schema[key]) is not int:
+            raise reject(f"{where}.{key}", "expected an integer bound")
+    if "minimum" in schema and "maximum" in schema and schema["minimum"] > schema["maximum"]:
+        raise reject(f"{where}.maximum", "maximum is less than minimum")
 
 
 def _check_object(where: str, schema: dict) -> None:
@@ -102,4 +127,10 @@ def _matches(schema: dict, value: object) -> bool:
         return kind == "boolean"
     if isinstance(value, float) and not math.isfinite(value):
         return False
-    return isinstance(value, VALUE_TYPES[kind]) and ("enum" not in schema or value in schema["enum"])
+    if not isinstance(value, VALUE_TYPES[kind]):
+        return False
+    if kind == "integer":
+        return schema.get("minimum", value) <= value <= schema.get("maximum", value)
+    if "pattern" in schema:
+        return re.fullmatch(schema["pattern"], value) is not None
+    return "enum" not in schema or value in schema["enum"]
