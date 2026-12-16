@@ -88,39 +88,17 @@ Differences between engines pass through: `content` null or `""` beside calls, i
 | Not forwarding the tool fields under `tool_choice: "none"` | adopted | on the vLLM build the engine otherwise drops the whole output (D21) |
 | Strict tool schemas | adopted | [Native constraints and verification of parsed calls](#strict-function-arguments) |
 | Sending a reply back exactly as it came, reply-only keys included | adopted | standard clients append the reply object; without it the tool loop could not be closed on vLLM |
-| Forwarding the reasoning of earlier tool-call turns to the engine | not tried | dropped today; would need, per engine, a run of a two-step loop with and without the earlier reasoning in the prompt (the rendered prompt, then the answer quality of the second step) |
-| Normalizing `finish_reason` or repairing truncated calls | not tried | would change what the engine said; needs a decision on the rule and tests per engine |
 | `logprobs` and `top_logprobs` | adopted | See [profile limits](#log-probabilities-and-choices-per-engine) and probes (B3, D29) |
 | Multiple choices up to `parallel` on vLLM | adopted | Requires nonzero effective temperature (D30) |
 | Image parts as `data:` URLs on a profile that opens image input | adopted | D27; only the vLLM build with Qwen4 declares it ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md)) |
-| Remote image addresses (`http`, `https`) | not tried | refused so that no engine fetches a caller's address (ARCHITECTURE.md section 11); would need a fetching design |
 | `detail` other than `auto` | tried, not adopted | the vLLM build gives the same prompt tokens for `low`, `high` and `auto` (D40), which does not establish distinct detail levels for this release |
-| Video, audio and file parts | not tried | a run per engine showing it honoured; video worked on the vLLM build (D27) but no profile opens it |
-| Normalizing streamed `usage` and choice ids across engines | not tried | would change what the engine said (table above) |
-| Regular-expression or choice constraint (also the regex realization of `script_guard`) | not tried | `Constraint` kinds designed, not implemented (ARCHITECTURE.md section 5). Run an engine probe for the requested dialect before declaring it. |
-| Additional generation and embedding endpoints | not tried | [Caller needs and engine routes](#scope-of-other-endpoints) |
 | Passing a list of text parts unchanged | tried, not adopted | round 16: the vLLM build joins the parts with nothing between them (D52) |
 | `developer` passed where the release renders it, as `system` elsewhere | adopted | round 16 (D51) |
 | `store: true` accepted without storing | tried, not adopted | a client that relies on storage would be misled; refused since round 16 |
 
 ## Scope of other endpoints
 
-The gateway serves chat generation. Its [router](../../src/polyagent_inference/api/server.py) accepts one POST path. Both [streaming load](../../src/polyagent_inference/measure/load.py) and [multiple-choice grading](../../src/polyagent_inference/measure/choice.py) call it. None of the bundled callers or profiles requires another generation or vector API. There may be callers outside this repository.
-
-| Endpoint outside the current scope | When to reconsider it | What a working integration would need |
-|---|---|---|
-| `/v1/responses` | A client needs Responses items or its event stream. | Map tool results, errors, streaming events and technique reports. Decide whether to support stored response IDs or require the full history. |
-| `/v1/completions` | A raw-prompt client needs text completion or prompt log-likelihoods. | Validate tokenization, prompt log probabilities and phase handling without the chat template. The current grader reads generated choices. |
-| `/v1/embeddings` | A retrieval or indexing caller needs vectors. | Select an embedding checkpoint and pooling task, then verify dimensions, normalization and batching. The generation profiles have no vector output contract. |
-
-### Engine interfaces
-
-These release sources describe engine routes. The gateway does not forward arbitrary paths. A registered route alone establishes neither model support nor the fields a caller will receive.
-
-| Release | Generation | Embeddings |
-|---|---|---|
-| vLLM v0.35.0, source reference only | The [generation router](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/generate/api_router.py#L22-L38) registers [Completions](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/openai/completion/api_router.py#L37-L50) and [Responses](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/openai/responses/api_router.py#L48-L62). | [Task selection](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/launchers/api_server/routers.py#L86-L90) separates [pooling](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/pooling/factories.py) from generation. Check the [embedding handler](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/entrypoints/pooling/embed/api_router.py#L21-L45) for the selected model. |
-| Basalt v0.7.3 | The [handler](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L51-L66) lists both POST routes. It [does not retain responses](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L732-L734) for lookup. | The handler lists embeddings among unimplemented families. |
+Use `/v1/chat/completions` for generation. The [router](../../src/polyagent_inference/api/server.py) rejects `/v1/responses`, `/v1/completions` and `/v1/embeddings` locally. These profiles serve chat models.
 
 ## Results
 

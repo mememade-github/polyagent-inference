@@ -18,8 +18,7 @@ Polyagent Inference serves local language models through an OpenAI-compatible ga
 | Option | Status | Basis |
 |---|---|---|
 | Technique-shaped abstraction (technique, primitive, engine adapter, planner) | adopted | The same script policy uses a token mask on the adopted vLLM build and an answer grammar on Basalt v0.7.3 (ARCHITECTURE.md section 2). |
-| One engine process per profile, the gateway routing by `model` | adopted | ARCHITECTURE.md section 6 and [alternatives for launch, translation and routing](operations/extension-options.md) |
-| Several engine calls per request (regenerate after a failed check, best-of-n) | not tried | not possible in this design (ARCHITECTURE.md section 7); needs a gateway operation that issues engine calls |
+| One engine process per profile, the gateway routing by `model` | adopted | ARCHITECTURE.md section 6 |
 
 Tool calling: [api/chat-completions.md](api/chat-completions.md). Changing the weights: [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md).
 

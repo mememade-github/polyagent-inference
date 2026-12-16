@@ -18,7 +18,6 @@ For the separate Basalt pack, see the [dedicated text profile and concurrent lon
 | The same budget with `parallel` 8 | tried, not adopted | caps the operating point at 8 (round 5) |
 | `qwen4-rtx5090-dedicated-chat`: 29.4 GB, `parallel` 48 | adopted | met the bound up to 48; at 64 the KV cache was full (results). `parallel` 32 before round 9 |
 | `qwen4-rtx5090-dedicated-mtp-chat`: 29.0 GB, MTP, `parallel` 12 | adopted | met the bound up to 12; at 16 the KV cache was full (results). `parallel` 8 before round 9 |
-| A larger budget on the shared card | not tried | the other services need the rest; a run with them running at the new budget, reading the lowest free memory |
 
 ## Results
 
@@ -45,12 +44,7 @@ Tokens per second and first-token p99 per level, runs 1 / 2 of one launch, the b
 - Above `parallel`, on copies of the profiles (same tree, runs 1 / 2): shared with `parallel` 24: concurrency 20 gave 1,565 / 1,579 tokens per second with first-token p99 2.31 / 2.89 s, 24 gave 1,562 / 1,577 with 4.55 / 4.24 s; the engine ran at most 18 requests, up to 6 waited, KV cache usage up to 95.9 %. Dedicated with `parallel` 64, 256 requests per level: 40 gave 2,742 / 2,741 with 241 / 239 ms, 48 gave 2,972 / 2,980 with 250 / 246 ms, 64 gave 2,982 / 2,977 with 5.41 / 6.16 s (at most 48 running, up to 16 waiting, 99.1 %). MTP with `parallel` 16: 12 gave 1,584 / 1,561 with 125 / 160 ms, 16 gave 1,653 / 1,645 with 2.51 / 2.52 s (at most 13 running, 99.5 %). So for the dedicated and MTP profiles the limit is the KV cache, not the bound at a cache that still fits; for the shared profile 16 met the bound and 18 was the most that ran, and 17 and 18 were not measured as levels.
 - KV cache per short request (512 output tokens), from the engine's "Running" and "GPU KV cache usage" lines: about 7.8 k tokens without MTP and 11.3 k with it (round 4, the 32-sequence MTP run of D17: 12 running at 96.6 % of 139,863); dividing a profile's KV cache tokens by these gives 19, 49 and 13 requests at once, which the runs above match.
 - The engine process exceeds `gpu_memory_gb` by 0.6 to 1.2 GB, because the prefill work space (512 MiB requests in `qsa_select_paged_prefill`) is outside the engine's start-up memory check; on the earlier development build MTP at 27.0 GB died there with a CUDA out-of-memory error.
-- Shared card with its other services running: they take about 3.4 GB; an earlier run of `qwen4-rtx5090-chat` with `parallel` 8 then left 1,377 MiB free. With `parallel` 16 not measured (open question).
-
-## Open questions
-
-- The lowest free memory of `qwen4-rtx5090-chat` with `parallel` 16 while the card's other services run: not measured; those services are stopped.
-- KMMLU accuracy at the new `parallel` of the dedicated profiles: not run (round 6 figures at 32 and 8).
+- Shared card with its other services running: they take about 3.4 GB; an earlier run of `qwen4-rtx5090-chat` with `parallel` 8 then left 1,377 MiB free. With `parallel` 16 not measured alongside the other services.
 
 ## Sources
 

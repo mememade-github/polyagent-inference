@@ -19,7 +19,6 @@ The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses 
 | Active strict functions | tried, not adopted | A forced call violated a path pattern even with `strict: true`. |
 | JSON object | adopted | When asked for an array the control returned an array and the constrained answer an object. |
 | Hard JSON Schema, caller bias and log probabilities | tried, not adopted | Schema enforcement is best effort. Positive bias failed. The completion omitted requested log probabilities. |
-| Embedded MTP or vision | not tried | Run separate placement, output and load comparisons before declaring them. |
 
 ## Results
 
@@ -59,7 +58,7 @@ All measured levels met the 1 s / 50 ms bound with no failed streams. The separa
 
 Sampled maxima during load and evaluation use `nvidia-smi` for the whole card and `docker stats` for the engine container. The container figure excludes some cache. Block I/O is cumulative since container start and depends on the host cache. These are observations for capacity planning, insufficient to size a smaller machine.
 
-`evaluate --concurrency 8 --max-tokens 128 --without script_guard` used the same decoding controls. All 500 questions completed for each profile. Two Basalt answers reached the limit and could not be parsed. Only vLLM was correct on 41 paired questions against Magnitude, only Magnitude on 27 (McNemar p=0.114). The comparison does not establish equivalence. Keep the [4,096-token results](basalt.md#earlier-api-checks-2026-12-12) separate. Those evaluations used concurrency 16 and a reasoning budget, unlike this 128-token direct-answer comparison. Basalt and vLLM each answered 42 correctly that the other missed.
+`evaluate --concurrency 8 --max-tokens 128 --without script_guard` used the same decoding controls. All 500 questions completed for each profile. Two Basalt answers reached the limit and could not be parsed. Only vLLM was correct on 41 paired questions against Magnitude, only Magnitude on 27 (McNemar p=0.114). The comparison does not establish equivalence. Keep the [4,096-token results](basalt.md#operating-point-2026-12-14) separate. Those evaluations used concurrency 16 and a reasoning budget, unlike this 128-token direct-answer comparison. Basalt and vLLM each answered 42 correctly that the other missed.
 
 ### Guarded operating points
 

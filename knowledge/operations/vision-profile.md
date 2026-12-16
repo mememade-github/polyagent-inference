@@ -17,7 +17,6 @@
 | `in_flight` 1 on the vision profile | adopted | round 15 (below): the engine stayed up with flat memory, and under its worst case (one caller sending capped images back to back) text at 32 meets both bounds (first token 0.54 s, 35 ms per token at p99) |
 | `in_flight` 2 | tried, not adopted | round 15: also up and flat and serves more images (1.4 against 1.1 capped images per second, closed loop), but under its worst case text misses the per-token bound (56 ms against 50) |
 | No bound on requests with images | tried, not adopted | the engine core was killed at the container's memory limit (D35) |
-| A bound weighted by pixels, or a smaller `--mm-processor-cache-gb` | not tried | today a 256×256 image takes a place like a capped one; would need the same runs per weight |
 
 ## Results
 
@@ -52,10 +51,6 @@ Text at concurrency 32 (512 tokens) beside capped 2048×2048 images, a new one e
 - The same load with the bound out of effect (`in_flight` 1000): D35, the engine core killed at the memory limit after 12.5 minutes.
 - Round 16, the profile as bundled (`in_flight` 1), the gateway-audit tree: while one capped red image request streamed (0.03 to 3.94 s, answer "Colour: Red"), a second image request sent at 1.39 s got HTTP 429 `images_in_flight` with `Retry-After: 1` in 3 ms, and a text request sent at the same moment got HTTP 200 in 0.48 s; all twenty-one probes passed.
 - December 11 gateway retest on vLLM `0.35.0rc1.dev499+gf07ca0633`, [run and source](measurement.md). A 2048×2048 red image streamed a correct colour and ended with `[DONE]`. While it streamed, another image received HTTP 429 with `Retry-After: 1` and a text request succeeded. A blue image sent 21 ms after the first stream ended returned HTTP 200 and “Blue”.
-
-## Open questions
-
-- Whether a limit of 3 or more also stays flat, and what it costs text: not run.
 
 ## Sources
 

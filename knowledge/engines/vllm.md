@@ -14,27 +14,19 @@ The service runs one vLLM build, `0.35.0rc1.dev499+gf07ca0633`, because the tagg
 |---|---|---|
 | Build `0.35.0rc1.dev499+gf07ca0633` | adopted | serves Qwen4 (D2); faster than the build below |
 | Development build `0.1.dev26393+gf247de72b` | tried, not adopted | the adopted build was about 9 to 15 % faster through the gateway on the same profile |
-| Release v0.35.0 | not tried | no Qwen4 architecture and no `qwen4` reasoning parser (V14); no served model runs on it |
 | `TokenMask` as an in-engine logits processor (`plugins/vllm/`) | adopted | the only route for a large mask (V1 to V4); probes `token_mask_all`, `token_mask_answer` |
 | The tail rule of `script_guard` in that processor | adopted | the processor sees committed and draft tokens per row (D32), after `logit_bias` (D31), so it alone can follow a pending UTF-8 tail; probe `token_mask_byte_path`; effect and cost: [../techniques/script-guard.md](../techniques/script-guard.md) |
 | Fixed KV cache size | adopted | the budget on a shared card must hold; see [../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md) |
-| Extensible KV cache (utilization 1.0, the build's default on CUDA, D3) | not tried | on a dedicated card only; would need a launch and `measure` against the dedicated profile, comparing KV cache tokens and the lowest free memory |
 | Prefix caching | adopted | the engine's default: on with and without `--enable-prefix-caching`, reuses whole 2,112-token blocks (D14), so keep stable content at the front of a prompt; the `prefix_cache` technique was removed |
 | Tool calling with the `qwen4` parser (`--enable-auto-tool-choice --tool-call-parser qwen4`) on every Qwen4 profile | adopted | D19; all tool probes passed; throughput and first-token latency the same with and without the flags on the shared profile (results) |
 | Image input per profile (`qwen4-rtx5090-dedicated-vision-chat`): without `--language-model-only`, with `--limit-mm-per-prompt` and `--mm-processor-kwargs` | adopted | both options started and bound, `"video": 0` included, with no audio key (D28); the three image probes passed (round 12); `detail` changes nothing (D40); cost: [../operations/vision-profile.md](../operations/vision-profile.md) |
 | `logprobs` with the default `--logprobs-mode raw_logprobs` | adopted | D29; values read before the mask, which the report states |
-| `--logprobs-mode processed_logprobs` (values after the mask) | not tried | a launch with it, then the mask and `logprobs` request of D29, and a `measure` comparison |
 | Strict function arguments at the default auto level | adopted | [Qwen4 comparison](../api/chat-completions.md#enforcement-observed). Keep native strict tool calling enabled. Changing the server floor to parameter would also constrain ordinary functions. |
-| Other `--tool-strict-level` settings and `--exclude-tools-when-tool-choice-none` | not tried | compare mixed strict and ordinary calls before changing the floor. The gateway already excludes tools under `none` (D21). |
 | `--max-num-batched-tokens` 2048 or 512 | tried, not adopted | the largest stall of running streams was larger than without the flag (D16, one run each); by the source 2048 is the build's own default on this card (D25), so the 2048 trial would have repeated the default and its larger stall be run-to-run variation; no repeat has confirmed that |
-| `--max-num-batched-tokens` 4096 to 16384 | not tried | would need the D16 stall run and a `measure` sweep at each value |
 | `--moe-backend marlin` | tried, not adopted | the same figures as the default |
 | `--moe-backend flashinfer_cutlass` | tried, not adopted | refused at start for this quantization scheme |
-| Other MoE backends (`flashinfer_trtllm`, `deep_gemm`) | not tried | a launch each, then `measure` at the profile's concurrency |
 | `--cpu-offload-gb 1 --cpu-offload-params embed_tokens` | tried, not adopted | GPU weights, KV cache and peak memory unchanged; host memory rose to the container limit (development build) |
-| `--engram-config` `disk_offload` (D8) | not tried | host memory within the 64 GB container limit sufficed; would need a launch with a lower `memory_gb` and a speed comparison |
 | `VLLM_BATCH_INVARIANT=1`, which would remove repeat noise in accuracy runs | tried, not adopted | the engine refuses it for this model (D15; round 4) |
-| `--watermark`, CUDA graph capture size, `--api-server-count`, `--stream-interval` | not tried | not among the facts read for this build (section 13); each needs a source check, then a `measure` sweep |
 
 ## Results
 
@@ -62,11 +54,6 @@ The service runs one vLLM build, `0.35.0rc1.dev499+gf07ca0633`, because the tagg
 - Requests over a limit, through the gateway on a Qwen4 profile: `max_tokens` 1,000,000 got engine HTTP 400, returned as `engine_rejected`. 1025 `logit_bias` entries got HTTP 400 from the gateway and the engine's request count did not change (ARCHITECTURE.md section 5, declaration table).
 - Tool calling through the gateway, round 8, repeated in round 8b on the final tree with the same outcomes (`qwen4-rtx5090-dedicated-chat`): `auto`, `required`, a named function and `parallel_tool_calls: false` each gave parsed calls, streamed and not; `none` with a history of two calls and their results gave a Korean answer from the results; `tools` with `response_format` got `unrealizable` before the engine, and with `tool_choice: "none"` a schema-bound answer. The mask and tool arguments: [../techniques/script-guard.md](../techniques/script-guard.md).
 - Fault: 1025 `logit_bias` entries sent straight to the development build stopped the engine for every caller, because the worker, not the frontend, checks the count (D4). The gateway refuses such input before the engine, no probe sends input over a declared limit, and the engine port must stay reachable by the gateway only (ARCHITECTURE.md sections 11 and 12).
-
-## Open questions
-
-- Whether a tagged release after v0.35.0 carries Qwen4; moving to it means a new release module and the probes (ARCHITECTURE.md section 9).
-- The effective `--max-num-batched-tokens` without the flag, on the profiles without MTP, is read from the source only (D25); their startup log and `/metrics` do not show it, while the MTP profile's log states 2,048 scheduled tokens. The D16 stall run repeated without the flag and with 2048 would show the run-to-run spread.
 
 ## Sources
 

@@ -24,8 +24,6 @@
 | `up` ends as soon as the engine container stops, and saves its whole log | adopted | before, an engine that died during start left `up --check-in-network` waiting for its helper's timeout |
 | `up` creates the container, then starts it; a failed `docker start` is cleaned up like any failed start | adopted | before, a host port already allocated left the container in `Created` state with no log saved (reproduced on `4e6b268`) |
 | Gateway listen backlog of 128 | adopted | the default of 5 reset one connection at concurrency 32 (`Connection reset by peer`), and that level missed the latency bound (first-token p99 1.3 s; round 5); with 128 none was reset (`api/server.py`) |
-| A longer engine-ready timeout (`VLLM_ENGINE_READY_TIMEOUT_S`, 600 s by default, D7) | not tried | the Qwen4 starts stayed well inside it ([memory-and-concurrency.md](memory-and-concurrency.md)) |
-| The `polyagent-inference` console script from an installed build | not tried | REFERENCE.md: only runs from a checkout or a copy of `src/` and `plugins/` are recorded |
 
 ## Results
 

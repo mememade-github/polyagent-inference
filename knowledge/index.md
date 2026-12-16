@@ -1,6 +1,6 @@
 # Knowledge index
 
-Read this first, then the pages it points to. The schema (page shape, ingest, query and lint) is [README.md](README.md); the record of changes is [log.md](log.md).
+Read the relevant topic before choosing a deployment. [Evidence rules](README.md) govern updates. [Current decisions](log.md) link to the supporting results.
 
 ## Project
 
@@ -12,7 +12,7 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Engines
 
-- [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the engine-wide launch options tried or not, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
+- [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the tested launch settings, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
 - [engines/magnitude.md](engines/magnitude.md) covers the native 0.3.33 server, split GGUF, authentication, workload comparisons and request limits.
 - [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including [operating points](engines/basalt.md#choosing-between-dedicated-text-profiles), latency after long batches, paired accuracy, drafting and [grammar composition with tools](engines/basalt.md#guard-and-tool-composition).
 
@@ -29,7 +29,6 @@ Read this first, then the pages it points to. The schema (page shape, ingest, qu
 
 ## Operations
 
-- [operations/extension-options.md](operations/extension-options.md) compares release-specific extension points, earlier projects and the tests needed before changing process, routing or request boundaries.
 - [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md): the bundled text Qwen4 profiles, their `parallel` and warmed figures, what limits each above its `parallel`, GPU budget rules.
 - [operations/vision-profile.md](operations/vision-profile.md): the vision profile's budget, `parallel` and limit of requests with images in flight; its sweeps with text, small and capped images; what image callers cost text callers under each limit; the overload that killed the engine core without the limit, and image admission during and after a stream.
 - [operations/launch.md](operations/launch.md): `fetch`, `up`, the volume marker, the operator's model files, the helper on the engine's network, fresh store permissions, release checks, launch faults fixed.

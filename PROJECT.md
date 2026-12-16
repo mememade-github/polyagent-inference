@@ -9,7 +9,7 @@
 
 Version: [project.version in pyproject.toml](pyproject.toml).
 
-The service design is in [ARCHITECTURE.md](ARCHITECTURE.md); its section 13 says which engine facts were read and which were observed. What the service has been observed to do, and the options tried or not, are in the knowledge wiki ([knowledge/index.md](knowledge/index.md)).
+The service design is in [ARCHITECTURE.md](ARCHITECTURE.md); its section 13 says which engine facts were read and which were observed. Current operating decisions and measured limits are in the knowledge wiki ([knowledge/index.md](knowledge/index.md)).
 
 Implemented:
 
@@ -34,7 +34,7 @@ Not implemented: the regular-expression realization of `script_guard`; the `Prom
 - `.devcontainer/`: the development container from the base, with product names.
 - `scripts/update_devcontainer_base.py` and `devcontainer-base.lock.json`: the base pin. See [DEVCONTAINER-BASE.md](DEVCONTAINER-BASE.md).
 - `scripts/meta/code-guideline-scan.py`: measures what [CODE-GUIDELINES.md](CODE-GUIDELINES.md) asks an audit to look at.
-- `knowledge/`: the project's knowledge wiki (premises, options and results by domain: `api/`, `engines/`, `models/`, `techniques/`, `operations/`); [knowledge/README.md](knowledge/README.md) is its schema and [knowledge/index.md](knowledge/index.md) its catalogue.
+- `knowledge/`: the project's knowledge wiki (operating evidence by domain: `api/`, `engines/`, `models/`, `techniques/`, `operations/`); [knowledge/README.md](knowledge/README.md) is its schema and [knowledge/index.md](knowledge/index.md) its catalogue.
 
 ## Distribution
 

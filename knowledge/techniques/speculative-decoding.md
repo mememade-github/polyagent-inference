@@ -15,12 +15,8 @@
 | MTP within the shared card's 26.0 GB | tried, not adopted | does not start: `ValueError: No available memory for the cache blocks` (D9) |
 | MTP with 16 or 32 sequences | tried, not adopted | its smaller KV cache ran 12 to 13 requests at once, the rest queued (D17; round 9) |
 | MTP, two draft tokens | tried, not adopted | no faster than one (D17) |
-| MTP, three draft tokens (with `index_share_for_mtp_iteration`) | not tried | a launch at 29.0 GB; then `measure` at concurrency 1 and 8 against one token |
 | n-gram, 4 tokens, 5-token window, for general chat | tried, not adopted | slower on ordinary chat, with about half the KV cache (results) |
 | n-gram for copy-heavy output (edit a given text) | tried, not adopted | pays only on such output (results); no bundled profile carries it, a profile for that traffic would |
-| Method `suffix` (V7) | not tried | a declaration from the build's source, a launch, `measure` on repetitive output |
-| Adaptive verification, a quantized draft output layer | not tried | not among the facts read for this build; a source check first |
-| A draft model | not tried | not implemented (ARCHITECTURE.md section 10); whether the build can attach one to Qwen4 is unchecked |
 
 ## Results
 

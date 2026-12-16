@@ -17,12 +17,9 @@
 | `allow` Hangul, Latin, Greek, answer phase | adopted | results below |
 | `forbid` Han, Hiragana, Katakana for Korean answers | tried, not adopted | left 18 of 48 free-text answers with letters of other scripts or symbols and raised Latin words from 5.0 to 9.0 per answer (round 4, scripts outside the repository) |
 | GBNF for either list on engines without a mask | adopted | [Basalt v0.7.3](../engines/basalt.md) with a grammar in the answer phase. This takes the format slot. For tools or JSON, switch the optional guard off explicitly. |
-| Regex or a custom grammar allowing Han only in glosses or reasoning | not tried | Compile for the pinned backend and generate against the real vocabulary. Include compatibility forms, Cyrillic, supplementary Han (Extension B), split bytes and the transition out of reasoning. Check JSON and tool conflicts before replacing the mask. |
 | The first `allow` tail rule | tried, not adopted | left 125 Hangul syllables and 29 of the 94 compatibility jamo unspellable on the Qwen4 vocabulary; replaced by the rule of section 4.3 |
 | GBNF when a `forbid` mask cannot be planned | adopted | Passed `constraint_script_grammar` on the adopted vLLM build. Switching away from a planned mask requires equivalent coverage (ARCHITECTURE.md section 4.6). |
 | The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on the Qwen4 vocabulary with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
-| Banning, after a shared tail, only the tokens that complete a banned letter | not tried | set aside in design because it leaves the model free to enter tails only banned letters complete, which the decoder ends as U+FFFD; deciding it would need the round-11 leak run with it, counting banned letters and U+FFFD |
-| `logit_bias` on vLLM | not tried | at most 1024 entries, clamped to ±100, `SOFT` (D4) |
 | The mask over tool calls | adopted | calls stay well-formed under the mask; the guard keeps unwanted letters out of the arguments as well (results below) |
 | An argument that must hold Chinese or Japanese: the caller switches the guard off for that request (`"polyagent": {"techniques": {"script_guard": false}}`) | adopted | with the guard on such arguments are rewritten, sometimes into a wrong or empty value; switched off, they kept the requested script (results below) |
 
@@ -36,16 +33,9 @@ The gateway counts letters in generated content and argument strings. Check any 
 
 The [2026-12-15 MTP run](../operations/measurement.md#runs-cited-by-the-wiki) used `qwen4-rtx5090-dedicated-mtp-chat` with temperature 0, reasoning off, and `Call search_web with exactly this query, verbatim: X`. For `東京`, `大阪城` and `北京烤鸭` the mask yielded `[Tokyo]`, `Osaka Castle` and the literal characters `\u5317\u4eac\u70e4\u9e2d` after decoding. Every count was zero. With the mask off all three values matched the originals. The ordinary and streamed calls agreed. With MTP the byte-path probe found eight banned letters without the tail rule and zero with it in each mode, retaining the jamo. In another request with two choices at temperature 0.1 the first two log-probability alternatives included `中` for both choices while both output counts were zero. Both streamed choices finished before `[DONE]`.
 
-### Earlier comparisons
+### Token coverage and cost
 
 The [marker preparation run](../operations/measurement.md#runs-cited-by-the-wiki) on the dedicated vLLM profile produced open and close marker IDs 248068 and 248069. All 19 probes passed, including answer-phase and byte-path masks. At temperature zero with reasoning off, the gateway copy request for `ヅㄱ丂` returned that text with two banned letters when the guard was disabled and `DUZZ` with zero when enabled. The enabled guard removed the banned letters and the model changed the answer.
-
-Product commands, `qwen4-rtx5090-dedicated-chat`, round 6 (`a8524a1`; [../operations/measurement.md](../operations/measurement.md)):
-
-- `measure` at concurrency 8, 512 tokens, 100 answers: the check counted 0 letters outside the list with the guard on and 1,243 letters in 70 answers with `--without script_guard`; 1,003 against 1,013 tokens per second.
-- A text analysis outside the repository (the product keeps no answer text), 96 answers: 0 such letters and 0 replacement characters with the guard on; 467 letters in 55 answers (451 Han) with it off.
-- During the concurrency-32 sweep the check counted 1 letter in 1 answer, consistent with the byte-by-byte path (before the tail rule); the text was not kept.
-- `evaluate` (KMMLU, 500 questions, concurrency 32): 0.718 with `--without script_guard`, against the guard-on run in the table of [../operations/memory-and-concurrency.md](../operations/memory-and-concurrency.md); McNemar p 0.079, within noise.
 
 Tool calls, round 8 ([../operations/measurement.md](../operations/measurement.md)), `qwen4-rtx5090-dedicated-chat` through the gateway, 24 prompts per arm with five tools (8 Korean, 8 English with one asking to keep Greek, 8 asking for Chinese or Japanese in an argument), 1,024 tokens, eight at a time, the profile's sampling (temperature 1.0), one run per arm. Well-formed is structural: HTTP 200, `finish_reason` `tool_calls`, known names, arguments a JSON object with the required keys, no call markup in `content`.
 

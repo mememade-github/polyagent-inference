@@ -19,7 +19,6 @@
 | Budget 1024 | tried, not adopted | D13 (round 4); not compared with 256 in a paired run |
 | Reasoning without a budget | tried, not adopted | answers left unfinished at the length limit (D13) |
 | Reasoning off (`effort` `none`) as the default | tried, not adopted | significantly lower accuracy (results); a caller can still ask for it |
-| Effort levels other than `none` and `high` | not tried | a profile per level and a paired `evaluate` |
 
 ## Results
 
