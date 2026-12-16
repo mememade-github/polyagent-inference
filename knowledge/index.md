@@ -13,7 +13,7 @@ Read the relevant topic before choosing a deployment. [Evidence rules](README.md
 ## Engines
 
 - [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the tested launch settings, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
-- [engines/magnitude.md](engines/magnitude.md) covers the native 0.3.33 server, split GGUF, authentication, workload comparisons and request limits.
+- [engines/magnitude.md](engines/magnitude.md) covers the native 0.3.33 server, split GGUF, authentication, workload comparisons and the limits of native and guarded serial calls.
 - [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including [operating points](engines/basalt.md#choosing-between-dedicated-text-profiles), latency after long batches, paired accuracy, drafting and [grammar composition with tools](engines/basalt.md#guard-and-tool-composition).
 
 ## Models
