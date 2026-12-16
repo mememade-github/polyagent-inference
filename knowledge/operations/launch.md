@@ -29,7 +29,7 @@
 
 Keep the engine and gateway on a dedicated internal network. Attach the gateway to a second trusted network for the proxy. When recreating the engine, use the dedicated network for `--network`. Check live network membership on both sides. Docker retained the original launch network in `HostConfig.NetworkMode` after a move, even on restart of a disposable test container.
 
-Drain requests before changing the gateway address. Before resuming, send a generation through the running proxy with the worker's normal route and key. Verify the answer and stream completion. A [LiteLLM 1.113.3 run](measurement.md#runs-cited-by-the-wiki) failed twice trying the previous address after a fresh client had resolved the new address and received the right answer. If the proxy still uses the retired address, refresh its connections during the drain and repeat the request. Check the last committed tool receipt before resuming an interrupted task.
+Drain requests before changing the gateway address. Before resuming, send a generation through the running proxy with the worker's normal route and key. Verify the deployment, answer and stream completion. With default DNS caching, a [LiteLLM 1.113.3 run](measurement.md#runs-cited-by-the-wiki) failed twice trying the previous address after a fresh client had resolved the new address and received the right answer. [Runtime's proxy configuration](https://github.com/mememade-github/polyagent-runtime/blob/a1df540161aa898ea872cb0193eb60102432570a/deploy/compose.yaml#L141-L142) sets `AIOHTTP_TTL_DNS_CACHE=0` for new connections. If the proxy still uses the retired address, refresh its connections during the drain and repeat the request. Check the last committed tool receipt before resuming an interrupted task.
 
 ## Results
 
