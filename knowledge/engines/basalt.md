@@ -42,7 +42,7 @@ These are separate runs on different checkpoints. Round 9 predates the vLLM guar
 
 The [product commands](../../REFERENCE.md#basalt-on-one-rtx-5090) exercise the gateway on an internal network. Each level uses 192 streaming requests with the bundled Korean prompts and `--max-tokens 512`. A separate warm-up wave at the highest concurrency precedes each sweep. Compare steady-state p99 against 1,000 ms to first token and 50 ms per output token.
 
-On `1f673cf` (`release28`), the product verified the newly downloaded pack and started the local `0.7.3-r1` image in 22.6 s for `up`. Both this start and the 40-slot `operating` start followed a full pack hash check by `fetch`. Cold page-cache start times remain unknown. All ten probes passed. On the same launch, two `measure --concurrency 1,16,24,28` sweeps each selected 28. Across 1,536 measured answers there were no request errors or letters outside the guard's list. Of those answers, 1,078 ended with `finish_reason: length` under the 512-token cap. Use these figures for load planning. They do not measure whether an answer was complete. The separate warm-up waves of 28 had first-token p99 of 1,041 and 595 ms. Warm up before admitting clients.
+On `1f673cf`, the product verified the newly downloaded pack and started the local `0.7.3-r1` image in 22.6 s for `up`. Both this start and the 40-slot start followed a full pack hash check by `fetch`. Cold page-cache start times remain unknown. On the same launch, two `measure --concurrency 1,16,24,28` sweeps each selected 28. Across 1,536 measured answers there were no request errors or letters outside the guard's list. Of those answers, 1,078 ended with `finish_reason: length` under the 512-token cap. Use these figures for load planning. They do not measure whether an answer was complete. The separate warm-up waves of 28 had first-token p99 of 1,041 and 595 ms. Warm up before admitting clients.
 
 | Clients | Output tokens/s, runs 1 / 2 | First-token p99 (ms) | Per-output-token p99 (ms) |
 |---|---|---|---|
@@ -54,7 +54,7 @@ On `1f673cf` (`release28`), the product verified the newly downloaded pack and s
 The 28-slot cap costs about 8.5% of the mean throughput seen at 40 with short prompts alone (2,404 and 2,425 output tokens/s in the [40-slot comparison](../operations/measurement.md#runs-cited-by-the-wiki)). It leaves room for the slower first responses after long requests.
 
 - With drafting disabled in a [separate profile](../../REFERENCE.md#basalt-on-one-rtx-5090) and the same guard active, `measure --concurrency 28` gave 1,615 tokens/s with first-token p99 of 1,417 ms and per-output-token p99 of 21.7 ms. With DFlash 2 the two-run mean was 37% faster. A separate GPU workload started after this measurement, during the next run with both techniques off. Exclude that last run from dedicated-card comparisons.
-- On `release28`, `measure --without script_guard` at 16 and 28 gave 1,839 and 2,251 tokens/s. The check counted 2,464 banned letters in 233 of 384 answers. At 28, mean guarded throughput was 1.9% lower than the single unguarded run.
+- On the 28-slot profile, `measure --without script_guard` at 16 and 28 gave 1,839 and 2,251 tokens/s. The check counted 2,464 banned letters in 233 of 384 answers. At 28, mean guarded throughput was 1.9% lower than the single unguarded run.
 - `evaluate --concurrency 16 --max-tokens 4096 --against …` gave 362 correct out of 500 KMMLU questions (72.4%). The correct set matched the [Basalt text trials](../operations/measurement.md#runs-cited-by-the-wiki) control exactly, with no errors, unparseable answers or length finishes. That control scored 362 against 360 for dedicated vLLM (29 unique successes against 27, paired McNemar p = 0.894).
 - Across this launch the card reached 25,458 MiB used with a minimum of 6,646 MiB free in 0.5 s samples. The container peaked at 29.1 GiB, reported 456 microseconds of CPU throttling and had no out-of-memory events.
 
@@ -73,9 +73,7 @@ All eight measured levels had zero errors and zero banned letters, with per-outp
 
 At 28 slots all long requests generated 4,096 tokens. There were no preemptions. The engine reduced expert slots from 10,240 to 7,859. The card reached 28,930 MiB used with at least 3,174 MiB free in samples. Container memory peaked at 31.3 GiB, with CPU throttling in 600 of 1,988 periods and no out-of-memory events.
 
-### Rejected capacity settings
-
-The 40-slot configuration reached higher short-prompt throughput. After long batches its latency exceeded the operating bound. Use the mixed-load comparison above when sizing the service. In the [slot and technique trials](../operations/measurement.md#runs-cited-by-the-wiki), seven DFlash 2 draft tokens raised guarded throughput at 40 by 25% over no drafting. The guard cost 4.5% with drafting enabled.
+In the [slot and technique trials](../operations/measurement.md#runs-cited-by-the-wiki), seven DFlash 2 draft tokens raised guarded throughput at 40 by 25% over no drafting. The guard cost 4.5% with drafting enabled.
 
 ### Pack and launch
 
@@ -86,9 +84,9 @@ The 40-slot configuration reached higher short-prompt throughput. After long bat
 
 ### API checks
 
-- Direct requests (`combo`, `ram`) returned HTTP 200 for all six declared efforts. With a 64-token reasoning budget, `none` sampled zero reasoning tokens and each positive effort sampled 64. An unknown effort gave HTTP 400. A request using an unlisted Host got HTTP 403.
-- With the guard off, `tools` plus `response_format` under `auto` produced a parsed weather call on a tool prompt and a schema-bound answer on an explicit no-tool prompt. A generic animal question sometimes produced a search call. Required and named choices produced calls, including a named call with London as the argument when no location had been asked for. Tool probes assess structure. The gateway checked JSON only on the answer branch, in ordinary and streamed responses (`pilot44`, `release28`). With the guard active, the gateway refused both active tools and a JSON constraint.
-- A Compose launch with the guard removed (`no-guard`) passed ten probes including a specific HTTP 400 for a raw grammar request. The gateway switch `--without script_guard` for `measure` leaves the launch setting unchanged.
+- Direct requests returned HTTP 200 for all six declared efforts. With a 64-token reasoning budget, `none` sampled zero reasoning tokens and each positive effort sampled 64. An unknown effort gave HTTP 400. A request using an unlisted Host got HTTP 403.
+- With the guard off, `tools` plus `response_format` under `auto` produced a parsed weather call on a tool prompt and a schema-bound answer on an explicit no-tool prompt. A generic animal question sometimes produced a search call. Required and named choices produced calls, including a named call with London as the argument when no location had been asked for. Tool probes assess structure. The gateway checked JSON only on the answer branch, in ordinary and streamed responses. The guard conflicts with native tools and separate JSON constraints. For strict auto requests see [guarded serial calls](../api/chat-completions.md#guarded-serial-calls).
+- A Compose launch with the guard removed refused a raw grammar request with HTTP 400. The gateway switch `--without script_guard` for `measure` leaves the launch setting unchanged.
 
 ### Guard and tool composition
 

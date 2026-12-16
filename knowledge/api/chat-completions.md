@@ -68,7 +68,6 @@ The Qwen4 vLLM build and Basalt v0.7.3 accept integer `minimum` and `maximum`, i
 
 Basalt v0.7.3 returned the same nonmatching strings with strict on and off. With global tool grammar disabled to isolate the flag, strict still constrained integer bounds, enums, nested objects and scalar types. The gateway therefore refuses a strict pattern on the native tool path. These probes cover particular values. Every successful strict response also passes the gateway check.
 
-
 [Strict tools run](../operations/measurement.md#runs-cited-by-the-wiki), temperature zero, schema above. A prompt asking for Tokyo and F returned Tokyo with strict off and Seoul with strict on for auto, required and named on vLLM MTP. On Basalt the default tool grammar constrained both requests. With the server default disabled via `--no-grammar`, required and named returned Tokyo with strict off and Seoul with strict on. Auto with strict on declined the call in text.
 
 The installed vLLM build's `tool_parsers/structural_tag_registry.py` selects native structural tags per function at the default level. Basalt's [grammar selection](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/api/grammar.py) can enable tool grammar per request. With two cities requested and parallel calls disabled, Basalt returned two calls directly. On both releases, a required call capped at ten tokens failed through the gateway in both response modes. In particular, vLLM returned an apparently complete `{}` with `length` directly. The dedicated vLLM text profile without MTP also served valid strict calls, rejected truncated required calls and preserved `length` for text alone in automatic mode.
@@ -90,30 +89,14 @@ The report of a request with the mask names it under `caller` (`"taken"`); `usag
 
 Differences between engines pass through: `content` null or `""` beside calls, id formats, `finish_reason` of a named call, the shape of a call cut by `max_tokens` (D22, D23). For ordinary tools a truncated call arrives with `finish_reason` `length`; on vLLM it can look complete with `arguments` `"{}"`.
 
-## Options
-
-| Option | Status | Basis |
-|---|---|---|
-| Closed schema, refuse what cannot be honoured | adopted | ARCHITECTURE.md section 8: the service does not drop what it cannot do; the exceptions accepted without effect are the reply-only keys of an echoed assistant message (the row on sending a reply back, below) and `user`, `metadata`, `store` false or null |
-| Tool calling, passed through unchanged | adopted | round 8 results below |
-| Not forwarding the tool fields under `tool_choice: "none"` | adopted | on the vLLM build the engine otherwise drops the whole output (D21) |
-| Strict tool schemas | adopted | [Native constraints and verification of parsed calls](#strict-function-arguments) |
-| Sending a reply back exactly as it came, reply-only keys included | adopted | standard clients append the reply object; without it the tool loop could not be closed on vLLM |
-| `logprobs` and `top_logprobs` | adopted | See [profile limits](#log-probabilities-and-choices-per-engine) and probes (B3, D29) |
-| Multiple choices up to `parallel` on vLLM | adopted | Requires nonzero effective temperature (D30) |
-| Image parts as `data:` URLs on a profile that opens image input | adopted | D27; only the vLLM build with Qwen4 declares it ([../models/qwen4-35b-a3b.md](../models/qwen4-35b-a3b.md)) |
-| `detail` other than `auto` | tried, not adopted | the vLLM build gives the same prompt tokens for `low`, `high` and `auto` (D40), which does not establish distinct detail levels for this release |
-| Passing a list of text parts unchanged | tried, not adopted | round 16: the vLLM build joins the parts with nothing between them (D52) |
-| `developer` passed where the release renders it, as `system` elsewhere | adopted | round 16 (D51) |
-| `store: true` accepted without storing | tried, not adopted | a client that relies on storage would be misled; refused since round 16 |
-
 ## Scope of other endpoints
 
 Use `/v1/chat/completions` for generation. The [router](../../src/polyagent_inference/api/server.py) rejects `/v1/responses`, `/v1/completions` and `/v1/embeddings` locally. These profiles serve chat models.
 
 ## Results
 
-- [Local routing check](../operations/measurement.md#runs-cited-by-the-wiki), 2026-12-14. POSTs to the three excluded paths returned 404 `not_found` without reaching the engine stub. A chat request reached it once and returned 200. A chat request with an unknown profile returned 404 `model_not_found`.
+- Check [call delivery](../../tests/test_tool_calls.py), [strict arguments](../../tests/test_strict_tools.py) and [serial decoding](../../tests/test_serial_tools.py) with controlled responses. A truncated stream can carry a complete-looking call. Non-strict arguments can be strings containing values outside the declared schema. Recheck them before execution.
+- Local HTTP routing on `dd4ddf0` (Basalt profile, fixed engine stub). POSTs to the three excluded paths returned 404 `not_found` without reaching the engine stub. A chat request reached it once and returned 200. A chat request with an unknown profile returned 404 `model_not_found`.
 
 See the [vLLM results](../engines/vllm.md), [Basalt results](../engines/basalt.md) and [run conditions](../operations/measurement.md#runs-cited-by-the-wiki).
 

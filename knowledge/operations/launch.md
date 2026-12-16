@@ -13,14 +13,14 @@
 
 | Option | Status | Basis |
 |---|---|---|
-| `fetch` brings the checkpoint: a single GGUF or Basalt file checked against its declared hash when supplied, or a complete safetensors repository checked against the pinned listing, resumable, a token only from `HF_TOKEN` (ARCHITECTURE.md section 6) | adopted | The [Basalt transfer](../engines/basalt.md#pack-and-launch) used an empty directory. Round 9 covered the [Qwen4 safetensors checkpoint](../models/qwen4-35b-a3b.md). |
+| `fetch` brings the checkpoint: a [split GGUF](../engines/magnitude.md#startup-and-request-boundaries), a single file checked against its declared hash when supplied, or a complete safetensors repository checked against the pinned listing, resumable, a token only from `HF_TOKEN` (ARCHITECTURE.md section 6) | adopted | The [Basalt transfer](../engines/basalt.md#pack-and-launch) used an empty directory. Round 9 covered the [Qwen4 safetensors checkpoint](../models/qwen4-35b-a3b.md). |
 | A Docker volume counts as holding the checkpoint only through a marker written after a complete copy, naming repository, revision and (for a single file) its sha256 (ARCHITECTURE.md section 6) | adopted | A folder name or file size cannot identify a revision or prove a complete copy. |
 | `--model-data-dir`: the operator's model data files read with the bundled ones (REFERENCE.md, service commands) | adopted | Supply a new definition without editing package data. Duplicate names are rejected. |
 | Engine on an internal network, commands through a helper (`--check-in-network`, `--via-network`) | adopted | keeps the engine port away from anyone but the gateway; ran in every server round |
 | Prepare only the store root before binding the models directory | tried, not adopted | [Fresh store runs](#results) left the default models directory unwritable |
 | Prepare the store root and models directory as the caller | adopted | [Fresh store runs](#results) verified subsequent writes on the host |
 | Engine published on loopback when the gateway runs on the host | adopted | ARCHITECTURE.md section 6 |
-| A Compose document (`render`) for sites with their own tooling | adopted | ARCHITECTURE.md section 6; not started from that form in a recorded run |
+| A Compose document (`render`) for sites with their own tooling | adopted | See the [Basalt v0.7.3 launch without the guard](../engines/basalt.md#api-checks) and ARCHITECTURE.md section 6 |
 | `up` ends as soon as the engine container stops, and saves its whole log | adopted | before, an engine that died during start left `up --check-in-network` waiting for its helper's timeout |
 | `up` creates the container, then starts it; a failed `docker start` is cleaned up like any failed start | adopted | before, a host port already allocated left the container in `Created` state with no log saved (reproduced on `4e6b268`) |
 | Gateway listen backlog of 128 | adopted | the default of 5 reset one connection at concurrency 32 (`Connection reset by peer`), and that level missed the latency bound (first-token p99 1.3 s; round 5); with 128 none was reset (`api/server.py`) |

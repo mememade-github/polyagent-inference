@@ -7,6 +7,6 @@ Keep a result only when it determines what to run, what to refuse, how to size t
 ## Adding evidence
 
 1. Check the current code and the relevant release or run. Untracked work notes alone do not establish a result.
-2. Update the affected decision and its scope. Reference the release source or the fact in [the architecture](../ARCHITECTURE.md#13-engine-facts). For measurements, record the setup, command or client, source revision and observations in the [run table](operations/measurement.md#runs-cited-by-the-wiki) and topic page. Name any difference between the measured and current setup.
+2. Update the affected decision and its scope. Reference the release source or the fact in [the architecture](../ARCHITECTURE.md#13-engine-facts). Keep observations with the decision. Put shared setup, command or client and source revision in the [run table](operations/measurement.md#runs-cited-by-the-wiki). Identify differences from the current setup. Omit temporary filenames, audit reports and test progress.
 3. Keep [index.md](index.md) aligned with the remaining pages and [log.md](log.md) limited to decisions still in effect. Keep private addresses, identities, credentials, prompt data and raw logs out of the repository.
 4. Check that the operating instructions and examples still produce the documented choice. Remove unused evidence and repair references when a decision changes.

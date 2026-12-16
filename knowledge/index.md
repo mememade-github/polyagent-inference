@@ -1,43 +1,21 @@
-# Knowledge index
+# Serving Qwen4-35B-A3B
 
-Read the relevant topic before choosing a deployment. [Evidence rules](README.md) govern updates. [Current decisions](log.md) link to the supporting results.
+Choose a profile for one RTX 5090. Each profile selects a checkpoint and an engine release. Restrict the engine and gateway to trusted clients. The gateway has no client authentication. [Magnitude](../REFERENCE.md#magnitude-on-one-rtx-5090) also requires a private engine token.
 
-## Project
+## Deployment
 
-- [overview.md](overview.md): purpose, target hardware and model, trust and evidence rules, the premises every other page assumes.
+- [Choose the checkpoint](models/qwen4-35b-a3b.md) and compare [dedicated text workloads](engines/magnitude.md#matched-dedicated-text-workloads).
+- Check the release limits for [vLLM](engines/vllm.md), [Basalt](engines/basalt.md) or [Magnitude](engines/magnitude.md).
+- Size [text concurrency and memory](operations/memory-and-concurrency.md), [Basalt after long batches](engines/basalt.md#short-requests-after-a-long-batch) or [image admission](operations/vision-profile.md).
+- Check [storage and launch conditions](operations/launch.md) before running the [service commands](../REFERENCE.md#service-commands).
 
-## API
+## Requests
 
-- [api/chat-completions.md](api/chat-completions.md) covers [the scope of other endpoints](api/chat-completions.md#scope-of-other-endpoints) and what the gateway accepts and refuses (the `developer` role per engine, a JSON schema sent as given, text parts joined and why, `store`), duplicate JSON keys, response text types and when calls are released for reuse in history, [strict function arguments](api/chat-completions.md#strict-function-arguments), [guarded serial calls](api/chat-completions.md#guarded-serial-calls) and [value constraints by release](api/chat-completions.md#strict-value-constraints), the tool choices each bundled profile honours, `logprobs` and `n` per engine, image parts (a `data:` URL with a base64 payload), the 429 beyond a profile's requests with images in flight, how engine refusals are returned.
-
-## Engines
-
-- [engines/vllm.md](engines/vllm.md): the adopted build `0.35.0rc1.dev499+gf07ca0633`, why, the tested launch settings, the slow first wave after a launch, requests over a limit and tool calling through the gateway.
-- [engines/magnitude.md](engines/magnitude.md) covers the native 0.3.33 server, split GGUF, authentication, workload comparisons and the limits of native and guarded serial calls.
-- [engines/basalt.md](engines/basalt.md) covers the dedicated v0.7.3 profile and its comparison with vLLM, including [operating points](engines/basalt.md#choosing-between-dedicated-text-profiles), latency after long batches, paired accuracy, drafting and [grammar composition with tools](engines/basalt.md#guard-and-tool-composition).
-
-## Models
-
-- [models/qwen4-35b-a3b.md](models/qwen4-35b-a3b.md): the served model and checkpoint, its `fetch` from nothing (checked file by file) and the later cached verification, text-only or image input per profile, checkpoint and sampling options.
+Check [chat fields](api/chat-completions.md), [native tool choices](api/chat-completions.md#tool-choices-honoured), [guarded serial calls](api/chat-completions.md#guarded-serial-calls) and [strict arguments](api/chat-completions.md#strict-function-arguments).
 
 ## Techniques
 
-- [techniques/script-guard.md](techniques/script-guard.md): the allow-list token mask for Korean answers, its measured effect, the tail rule that closes the byte-by-byte path on vLLM (leaks and cost), and [what the counts establish for tool arguments](techniques/script-guard.md#what-a-zero-count-means-for-tools).
-- [techniques/reasoning-policy.md](techniques/reasoning-policy.md): reasoning budget 256 and the sweep that chose it.
-- [techniques/speculative-decoding.md](techniques/speculative-decoding.md): MTP with one draft token on a dedicated card, 12 sequences; n-gram only for copy-heavy output.
-- [techniques/kv-cache-precision.md](techniques/kv-cache-precision.md): `nvfp4` against the default and `fp8`.
+- Choose [letter restrictions](techniques/script-guard.md), [reasoning budget](techniques/reasoning-policy.md), [drafting](techniques/speculative-decoding.md) and [KV cache precision](techniques/kv-cache-precision.md).
+- [Measure speed and accuracy](operations/measurement.md) against a control with the same inputs.
 
-## Operations
-
-- [operations/memory-and-concurrency.md](operations/memory-and-concurrency.md): the bundled text Qwen4 profiles, their `parallel` and warmed figures, what limits each above its `parallel`, GPU budget rules.
-- [operations/vision-profile.md](operations/vision-profile.md): the vision profile's budget, `parallel` and limit of requests with images in flight; its sweeps with text, small and capped images; what image callers cost text callers under each limit; the overload that killed the engine core without the limit, and image admission during and after a stream.
-- [operations/launch.md](operations/launch.md): `fetch`, `up`, the volume marker, the operator's model files, the helper on the engine's network, fresh store permissions, release checks, launch faults fixed.
-- [operations/measurement.md](operations/measurement.md): `measure` (with its warm-up wave, one choice per request, no tools, a stream that did not complete counted as failed) and `evaluate` method, the slow first wave after a launch, how to read p99 and throughput per level, the latency bound, repeat noise, and the table of runs every page cites, including the round-16 vLLM stream interruption retest.
-
-## Knowledge kept elsewhere
-
-- Engine facts by ID in ARCHITECTURE.md section 13 cover Basalt v0.7.3 (B), vLLM v0.35.0 source references (V) and the adopted vLLM build (D).
-- Release declarations and evidence in ARCHITECTURE.md section 5, probe method in section 12.
-- The design (elements, contracts, planner, request path, security boundary): ARCHITECTURE.md sections 1 to 12.
-- What is and is not implemented: PROJECT.md. Commands: REFERENCE.md.
-- One-time history of the work: the commit messages (`git log`).
+See [implemented scope](../PROJECT.md), [design and engine facts](../ARCHITECTURE.md#13-engine-facts), [current decisions](log.md) and [evidence rules](README.md).
