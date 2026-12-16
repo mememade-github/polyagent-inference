@@ -8,6 +8,7 @@ from typing import Iterator
 from ..core.plan import RequestRejected
 from ..core.primitives import TokenMask, ToolCalls
 from ..core.request import Resolution
+from ..engines.tool_grammar import selected
 from ..http import EventStream
 from .ops import script_count
 from .tool_schema import literals, valid_arguments
@@ -24,15 +25,17 @@ def checked_tools(resolution: Resolution) -> ToolCalls | None:
         return tools
     if not tools.strict_names():
         return None
-    if any(isinstance(p, TokenMask) for p in primitives):
+    if selected(resolution.lowerings()) or any(isinstance(p, TokenMask) for p in primitives):
         _check_literals(tools, resolution)
     return tools
 
 
 def _check_literals(tools: ToolCalls, resolution: Resolution) -> None:
-    """A switched-off guard still counts letters, so only check when the mask is active."""
+    """A switched-off guard still counts letters, so only check an active guard."""
     schemas = [tool["function"]["parameters"] for tool in tools.tools if tool["function"].get("strict")]
     fixed = [*tools.strict_names(), *(text for schema in schemas for text in literals(schema))]
+    if selected(resolution.lowerings()):
+        fixed.append("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
     guards = [dict(check.params) for check in resolution.gateway if check.op == "script_count"]
     if any(script_count(params, text)["count"] for params in guards for text in fixed):
         raise RequestRejected("unrealizable", ["strict tool names, keys or enum values conflict with script_guard"],

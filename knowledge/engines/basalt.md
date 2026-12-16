@@ -1,6 +1,6 @@
 # Basalt v0.7.3 on Qwen4-35B-A3B
 
-For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) with DFlash 2 gave higher throughput at 1 and 16 clients. Choose [vLLM](vllm.md) for higher peak throughput, multiple choices or a script guard that can stay active alongside tools or JSON.
+For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](../../REFERENCE.md#basalt-on-one-rtx-5090) with DFlash 2 gave higher throughput at 1 and 16 clients. Choose [vLLM](vllm.md) for higher peak throughput, multiple choices or a script guard that can stay active alongside native tools or JSON.
 
 ## Premises
 
@@ -22,9 +22,9 @@ For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](..
 | Enabling raw GBNF for every profile | tried, not adopted | Only a selected grammar needs it. The profile without `script_guard` refused raw grammar while retaining JSON and tools. |
 | Suffix lookup with DFlash 2 | tried, not adopted | The default set `lookup=3`. Use `--suffix-draft 0` for the seven-draft bound (B4). |
 | Soft bias or a hard token mask | tried, not adopted | A direct `logit_bias` request got HTTP 400 even at one slot (B5). No mask mechanism was established. |
-| Optional answer grammar for [script_guard](../techniques/script-guard.md) | adopted | Blocks the tested split letters and preserves a split jamo. A grammar uses the format slot and excludes tools. |
-| GBNF with active tools or a union of the two grammars | tried, not adopted | [Handler and grammar checks](#guard-and-tool-composition) found a request conflict and a text branch that admits invalid calls. |
-| Guard policy `default` | tried, not adopted | In a [local request check](../operations/measurement.md#runs-cited-by-the-wiki) JSON displaced the grammar automatically but tools still failed. Keep `optional` so the caller explicitly disables the guard for either. |
+| Optional answer grammar for [script_guard](../techniques/script-guard.md) | adopted | Blocks the tested split letters and preserves a split jamo. A grammar uses the format slot and excludes native tools. |
+| GBNF with native tools or a union of the two grammars | tried, not adopted | [Handler and grammar checks](#guard-and-tool-composition) found a request conflict and a text branch that admits invalid calls. |
+| Guard policy `default` | tried, not adopted | In a [local request check](../operations/measurement.md#runs-cited-by-the-wiki) JSON displaced the grammar automatically but native tools still failed. Keep `optional` so the caller explicitly disables the guard for either. |
 | MTP, one draft token | tried, not adopted | The adapter accepts it. At 16 and above it trailed DFlash 2. |
 | DFlash 2, seven draft tokens | adopted | Faster than drafting off on the guarded workload at 16, 28 and 40. |
 | INT8 KV instead of NVFP4 | tried, not adopted | Nearly identical throughput at 32 and still over the latency bound at 48. |
@@ -92,7 +92,7 @@ The 40-slot configuration reached higher short-prompt throughput. After long bat
 
 ### Guard and tool composition
 
-The [2026-12-15 GPU run](../operations/measurement.md#runs-cited-by-the-wiki) used the 28-slot profile with DFlash 2. The engine directly refused active tools with the operating GBNF (HTTP 400). It also refused a single bias entry. The gateway refused the tool and grammar combination before submission in both stream modes. A JSON schema collided separately with the grammar's format slot. With tool choice `none`, the guard stayed on and the server answered in Korean.
+The [2026-12-15 GPU run](../operations/measurement.md#runs-cited-by-the-wiki) used the 28-slot profile with DFlash 2. The engine directly refused active tools with the operating GBNF (HTTP 400). It also refused a single bias entry. The gateway refused the native tool and grammar combination before submission in both stream modes. A JSON schema collided separately with the grammar's format slot. With tool choice `none`, the guard stayed on and the server answered in Korean.
 
 With the guard explicitly off, temperature 0 and reasoning off, `Call search_web with exactly this query, verbatim: 東京` returned `東京` after one JSON decode, both with and without a response schema. Ordinary arguments contained the two letters. Streamed arguments used `\u6771\u4eac`, with the same decoded value and a final `[DONE]`. The raw counts were 2 and 0 respectively. An explicit no-tool prompt with the same schema returned the object with name `x` and count 7 in both modes. Required and named choices produced the expected search value. A follow-up with the matching tool ID was accepted but its answer omitted the requested result code.
 
@@ -101,7 +101,7 @@ Two separate experiments isolated the handler and grammar. Neither of these ran 
 - HTTP with the [release handler](https://github.com/jesdga95/basalt/blob/v0.7.3/serve/handler.py#L1342-L1351), Qwen4 template, both grammar switches on, a byte tokenizer with control tokens and fixed engine output. Active tools plus explicit GBNF returned HTTP 400 before any submission. With native tools the prompt contained the weather tool description. With only a grammar allowing text or a literal weather call the parser still returned a call from the supplied tokens, but the prompt omitted the description. A parsed call alone cannot establish that the model saw the tool.
 - CPU grammar state from [v0.7.3](https://github.com/jesdga95/basalt/tree/v0.7.3/src/program/grammar), using the release test tool form. An experimental union of the operating profile's answer grammar and `tool_call_gbnf` for `weather(city: string)` accepted Korean text and rejected plain `東京`. It accepted `東京` in a call despite the guard. The text branch also admitted a call to `other` with `Tokyo` and the malformed string `<tool_call>garbage</tool_call>`. The tool grammar alone rejected both. This checks byte sequences. The Qwen4 parser distinguishes a control token from ordinary text with the same spelling.
 
-Any extension must keep the tool definitions in the prompt and enforce the selected tool schema at the call boundary. Check whether the character rule must also apply to arguments before choosing a grammar for that branch.
+Use [guarded serial calls](../api/chat-completions.md#guarded-serial-calls) when the request fits the combined grammar.
 
 The single-slot HTTP probes covered developer prompts, tool history and streamed usage. They do not establish tool selection accuracy, safe GPU sharing or latency under sustained mixed loads.
 

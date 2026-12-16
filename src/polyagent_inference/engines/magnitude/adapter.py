@@ -13,7 +13,8 @@ from ...core.primitives import Capacity, Constraint, Reasoning, Sampling, ToolCa
 from ...http import destination, request_json
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, add_fields, chat_body, check_limits, constraint_problem,
                       effort_lowering, fields_problem, formats_problem, reasoning_problem, request_lowering,
-                      sampling_lowering, standard_answer, tool_calls_lowering, tool_calls_problem)
+                      sampling_lowering, standard_answer, tool_calls_lowering)
+from ..tool_grammar import compose, selected, tool_problem
 from . import v0_3_33 as release
 
 PORT = 8080
@@ -70,7 +71,7 @@ def _constraint(capability: Capability, primitive: Constraint) -> Lowering:
 
 
 LIMIT_CHECKS = {Capacity: _capacity_problem, Sampling: fields_problem, Constraint: constraint_problem,
-                Reasoning: reasoning_problem, ToolCalls: tool_calls_problem}
+                Reasoning: reasoning_problem, ToolCalls: tool_problem}
 LOWERINGS = {Weights: _weights, Capacity: _capacity, Sampling: sampling_lowering, Reasoning: effort_lowering,
              Constraint: _constraint, ToolCalls: tool_calls_lowering}
 
@@ -151,6 +152,10 @@ class Magnitude(Engine):
         body = chat_body(release.MODEL, request)
         for lowering in lowerings:
             add_fields("Magnitude", body, lowering.request)
+        if selected(lowerings):
+            output = dict(body.get("response_format", {}))
+            compose(body, output)
+            body["response_format"] = output
         return body
 
     def read_response(self, raw: Mapping[str, object]) -> dict:

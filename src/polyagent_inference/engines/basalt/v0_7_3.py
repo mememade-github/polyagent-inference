@@ -3,6 +3,7 @@ from ...core.engine import Capability, Evidence, Incompatible
 from ...core.primitives import (Capacity, Constraint, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
                                 SAMPLING_FIELDS, Sampling, Speculation, ToolCalls, Weights)
 from ...core.technique import Guarantee
+from ..tool_grammar import SERIAL, native_conflict
 from ..common import BEFORE_MASK
 
 RELEASE = "0.7.3"
@@ -27,15 +28,16 @@ CAPABILITIES = (
     Capability(Constraint, "response_format", JSON_FORMATS, Evidence.probe("constraint_json_schema"), Guarantee.HARD),
     Capability(Constraint, "grammar", {"kinds": ("grammar",), "dialects": ("gbnf",), "phases": ("answer",)},
                Evidence.probe("constraint_script_grammar"), Guarantee.HARD, settings={"--gbnf-grammar": "on"}),
-    Capability(ToolCalls, "tools", TOOLS, Evidence.probe("tool_calls")),
+    Capability(ToolCalls, "tools", TOOLS, Evidence.probe("tool_calls")), SERIAL,
 )
 
 
 def _uses_grammar(primitives) -> bool:
-    return any(isinstance(item, Constraint) and item.kind == "grammar" for item in primitives)
+    return native_conflict(primitives) and any(
+        isinstance(item, Constraint) and item.kind == "grammar" for item in primitives)
 
 
 INCOMPATIBLE = (
     Incompatible(frozenset({ToolCalls, Constraint}),
-                 "tools and a GBNF grammar cannot be combined", Evidence.doc("serve/handler.py"), _uses_grammar),
+                 "native tools and a GBNF grammar cannot be combined", Evidence.doc("serve/handler.py"), _uses_grammar),
 )

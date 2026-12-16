@@ -6,7 +6,7 @@ from ...techniques.quality.script_guard import ScriptGuard, gbnf_outside, guarde
 from ..output_probes import OutputProbes
 from ..probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeResult, ProbeTarget, get_json, guarded,
                      SPLIT_LETTERS_PROMPT, matches_schema, post_json, refused_for, split_letters_result)
-from ..tool_probes import ONE_CALL_PROMPT, WEATHER, ToolProbes, calls_of, well_formed
+from ..tool_probes import probe_serial, ONE_CALL_PROMPT, WEATHER, ToolProbes, calls_of, well_formed
 from .adapter import MODELS_MOUNT, SERVED_MODEL_NAME
 
 DIRECT = {"reasoning_effort": "none"}
@@ -91,10 +91,17 @@ def tools_with_response_format(target: ProbeTarget) -> ProbeResult:
     return ProbeResult("tools_with_response_format", parsed and shaped, f"parsed call={parsed}, schema answer={shaped}")
 
 
+def serial_grammar(target: ProbeTarget) -> ProbeResult:
+    if not target.uses(ScriptGuard):
+        check = _grammar_disabled(target, {"grammar": 'root ::= "OK"'})
+        return ProbeResult("serial_grammar", check.passed, check.observation)
+    return probe_serial(target, SERVED_MODEL_NAME, "grammar")
+
+
 TOOLS = ToolProbes(SERVED_MODEL_NAME)
 OUTPUT = OutputProbes(SERVED_MODEL_NAME, DIRECT)
 PROBES = {check.__name__: guarded(check.__name__, check) for check in (
     identify, capacity, reasoning_budget, constraint_json_schema, constraint_script_grammar,
-    TOOLS.tool_calls, TOOLS.tool_choice_required,
+    serial_grammar, TOOLS.tool_calls, TOOLS.tool_choice_required,
     TOOLS.tool_choice_function, tools_with_response_format, OUTPUT.logprobs,
 )}

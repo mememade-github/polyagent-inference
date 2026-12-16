@@ -100,7 +100,7 @@ def literals(schema: dict) -> Iterator[str]:
         yield from literals(child)
 
 
-def _unique_keys(pairs: list) -> dict:
+def unique_keys(pairs: list) -> dict:
     result = dict(pairs)
     if len(result) != len(pairs):
         raise ValueError("duplicate argument key")
@@ -109,7 +109,7 @@ def _unique_keys(pairs: list) -> dict:
 
 def valid_arguments(schema: dict, arguments: str) -> bool:
     try:
-        value = json.loads(arguments, object_pairs_hook=_unique_keys)
+        value = json.loads(arguments, object_pairs_hook=unique_keys)
         return _matches(schema, value)
     except (ValueError, RecursionError):
         return False

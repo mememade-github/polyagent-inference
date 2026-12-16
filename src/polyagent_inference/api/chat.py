@@ -14,10 +14,12 @@ from ..core.plan import Plan, RequestRejected
 from ..core.primitives import ToolCalls
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
+from ..engines.tool_grammar import selected
 from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, destination, open_stream, request_json
 from .bounds import ImageSlots, ImagesInFlight, check_bounds
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
+from .serial_tools import decode_choice, serial_stream
 from .tool_results import InvalidCall, ToolResults, checked_tools
 
 MESSAGE_CHARACTERS = 500
@@ -110,6 +112,14 @@ class Prepared:
     caller_notes: tuple[dict, ...] = ()     # report entries about the request that no primitive carries
     checked_tools: ToolCalls | None = None
 
+    def chunks(self, stream: EventStream) -> Iterable[dict]:
+        if not self.checked_tools:
+            return stream
+        results = ToolResults(self.checked_tools)
+        if selected(self.resolution.lowerings()):
+            return serial_stream(stream, self.resolution, results)
+        return results.checked_stream(stream)
+
     def header(self) -> dict:
         marks = [f"{entry['technique']}={entry.get('realization', 'off')}" for entry in self.resolution.applied]
         return {"X-Polyagent-Applied": "; ".join(marks)}
@@ -189,6 +199,8 @@ class ChatService:
             return engine_transport_failure(problem)
         if status != OK_STATUS or not isinstance(raw, dict) or not raw.get("choices"):
             return engine_failure_reply(status, raw)
+        if raw.get("error") is not None:
+            return error_reply(ENGINE_FAILURE_STATUS, "engine_failure", ["error in completion"])
         try:
             return self._answer(prepared, raw)
         except InvalidCall as problem:
@@ -201,6 +213,8 @@ class ChatService:
     def _answer(self, prepared: Prepared, raw: dict) -> Reply:
         payload = self.engine.read_response(raw)
         payload["model"] = self.name()
+        if selected(prepared.resolution.lowerings()):
+            payload["choices"] = [decode_choice(payload["choices"], prepared.resolution)]
         if prepared.checked_tools:
             results = ToolResults(prepared.checked_tools)
             results.collect(payload["choices"], "message")
@@ -283,7 +297,7 @@ class ChatService:
     def _relay(self, stream: EventStream, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
         outputs = ChoiceOutputs()
         last: dict = {}
-        chunks = ToolResults(prepared.checked_tools).checked_stream(stream) if prepared.checked_tools else stream
+        chunks = prepared.chunks(stream)
         with held:
             for chunk in chunks:
                 last = self._standard_chunk(chunk)
@@ -292,10 +306,10 @@ class ChatService:
         yield from self._ending(stream.ending, prepared, outputs, last)
 
     def _ending(self, ending: Ending, prepared: Prepared, outputs: ChoiceOutputs, last: dict) -> Iterator[bytes]:
-        """A complete stream gets a final chunk with the report, then `[DONE]`. An engine error event is passed on as
-        it came; any other early end gets one error event of the gateway's. Neither is followed by `[DONE]`."""
+        """A complete stream gets a final chunk with the report, then `[DONE]`. Only the error field of an engine error
+        event is relayed; any other early end gets one error event of the gateway's. Neither is followed by `[DONE]`."""
         if ending.error is not None:
-            yield _event(ending.error)
+            yield _event({"error": ending.error["error"]})
             return
         report = self._report(prepared, outputs)
         problem = ending.problem()

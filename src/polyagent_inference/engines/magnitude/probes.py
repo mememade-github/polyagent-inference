@@ -6,7 +6,7 @@ import json
 from ...techniques.quality.script_guard import gbnf_outside, guarded_letters
 from ..probe import (CHAT_PATH, SPLIT_LETTERS_PROMPT, ProbeResult, ProbeTarget, get_json, guarded, post_json,
                      split_letters_result)
-from ..tool_probes import ToolProbes
+from ..tool_probes import probe_serial, ToolProbes
 from . import v0_3_33 as release
 from .adapter import MODELS
 
@@ -77,9 +77,13 @@ def json_object(target: ProbeTarget) -> ProbeResult:
     return ProbeResult("json_object", passed, f"array request: {type(before).__name__} -> {type(after).__name__}")
 
 
+def serial_grammar(target: ProbeTarget) -> ProbeResult:
+    return probe_serial(target, release.MODEL, "response_format")
+
+
 TOOLS = ToolProbes(release.MODEL)
 PROBES = {check.__name__: guarded(check.__name__, check) for check in (
     identify, capacity, reasoning, constraint_script_grammar, grammar_reasoning, json_object,
-    TOOLS.tool_calls, TOOLS.tool_choice_required,
+    serial_grammar, TOOLS.tool_calls, TOOLS.tool_choice_required,
     TOOLS.tool_choice_function, TOOLS.parallel_tool_calls_false,
 )}

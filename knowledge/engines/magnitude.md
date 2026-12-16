@@ -1,6 +1,6 @@
 # Magnitude 0.3.33 on Qwen4
 
-The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses the native inference server (ICN). Choose it for the split GGUF and low observed container memory use. Use [vLLM](vllm.md) for serial strict functions with path constraints, or compare [Basalt](basalt.md#choosing-between-dedicated-text-profiles) for high text throughput.
+The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses the native inference server (ICN). Choose it for the split GGUF and low observed container memory use. Use [vLLM](vllm.md) for native strict functions with path constraints, or compare [Basalt](basalt.md#choosing-between-dedicated-text-profiles) for high text throughput.
 
 ## Premises
 
@@ -16,7 +16,8 @@ The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses 
 | Read-only shard directory | adopted | Digest checks protect every start. Two storage measurements cannot take a write lock. Disk-tier performance remains unknown. |
 | Whole-output GBNF with reasoning off | adopted | [Letter guard](../techniques/script-guard.md) retained the permitted jamo. |
 | Non-strict functions including serial calls | adopted | [Tool choices](../api/chat-completions.md#tool-choices-honoured) verified through JSON and streaming responses. |
-| Active strict functions | tried, not adopted | A forced call violated a path pattern even with `strict: true`. |
+| [Guarded serial calls](../api/chat-completions.md#guarded-serial-calls) | adopted | The gateway constrains the answer and call branches together. |
+| Native strict functions | tried, not adopted | A forced call violated a path pattern even with `strict: true`. |
 | JSON object | adopted | When asked for an array the control returned an array and the constrained answer an object. |
 | Hard JSON Schema, caller bias and log probabilities | tried, not adopted | Schema enforcement is best effort. Positive bias failed. The completion omitted requested log probabilities. |
 

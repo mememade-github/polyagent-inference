@@ -250,7 +250,8 @@ pai measure qwen4-rtx5090-basalt-chat --url http://polyagent-inference-helper-se
 
 The profile's `script_guard` allows Hangul, Latin and Greek in the answer.
 It takes the format slot. Include `"polyagent":{"techniques":{"script_guard":false}}`
-in a request for active tools or JSON output. When the guard is off, `auto`
+for native tools or JSON output. Keep the guard on for
+[guarded serial calls](knowledge/api/chat-completions.md#guarded-serial-calls). When the guard is off, `auto`
 can yield a tool call or a formatted answer. The gateway checks JSON only
 on the answer branch. Only the gateway should reach the engine, which
 accepts raw GBNF when the profile includes the guard.
@@ -289,12 +290,13 @@ MAGNITUDE_ICN_AUTH_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(3
   pai serve "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim --port 8100
 ```
 
-The optional letter guard is enabled by default. To request tools,
+Keep the default letter guard for [guarded serial calls](knowledge/api/chat-completions.md#guarded-serial-calls).
+To request native tools,
 a JSON object or a reasoning effort other than `none`, explicitly send
 `"polyagent":{"techniques":{"script_guard":false}}` in that request.
 Do this only if the caller accepts unrestricted letters. For `measure`
 and `evaluate` through the gateway the switch is `--without script_guard`.
-Active tools require unstructured output and non-strict functions.
+Native tools require unstructured output and non-strict functions.
 
 Discovery precedes the first model load. Check real generation before
 admitting clients. Use the [observed limits](knowledge/engines/magnitude.md)

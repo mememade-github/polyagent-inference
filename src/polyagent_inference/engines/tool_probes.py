@@ -19,7 +19,8 @@ import json
 from dataclasses import dataclass
 from typing import Mapping
 
-from .probe import CHAT_PATH, SCHEMA_FORMAT, ProbeResult, ProbeTarget, matches_schema, post_json, shown
+from .tool_grammar import compose
+from .probe import script_grammar, CHAT_PATH, SCHEMA_FORMAT, ProbeResult, ProbeTarget, matches_schema, post_json, shown
 
 TOOL_TOKENS = 1024
 WEATHER = {"type": "function", "function": {
@@ -108,3 +109,29 @@ class ToolProbes:
         choice = self._choice(target, ONE_CALL_PROMPT, {"tool_choice": "auto", "response_format": SCHEMA_FORMAT})
         constrained = not calls_of(choice) and matches_schema(choice["message"].get("content") or "")
         return ProbeResult("tools_with_response_format", constrained, described(choice))
+
+def probe_serial(target: ProbeTarget, model: str, slot: str) -> ProbeResult:
+    """Offer both branches with one path and version constrained by the same grammar."""
+    fields = {"path": {"type": "string", "pattern": r"^/memories/[a-zA-Z0-9_-]{1,64}\.txt$"},
+              "version": {"type": "integer", "minimum": 1, "maximum": 2147483647}}
+    schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    function = {"name": "read_document", "strict": True, "parameters": schema}
+    body = {"model": model, "tools": [{"type": "function", "function": function}], "parallel_tool_calls": False,
+            "messages": [], "temperature": 0, "reasoning_effort": "none", "max_tokens": 256}
+    output = body if slot == "grammar" else body.setdefault(slot, {"type": "grammar"})
+    output["grammar"] = script_grammar()
+    compose(body, output)
+    call = _serial_value(target, body, "Call read_document for /memories/demo.txt at version 3.")
+    text = _serial_value(target, body, "Answer with just OK without tools.")
+    exact = call == {"name": "read_document", "arguments": {"path": "/memories/demo.txt", "version": 3}}
+    direct = text.keys() == {"answer"} and isinstance(text["answer"], str) and bool(text["answer"].strip())
+    return ProbeResult("serial_grammar", exact and direct, f"exact call={exact}, direct answer={direct}")
+
+
+def _serial_value(target: ProbeTarget, body: dict, prompt: str) -> dict:
+    messages = [*body["messages"], {"role": "user", "content": prompt}]
+    choice, = post_json(target, CHAT_PATH, {**body, "messages": messages})["choices"]
+    value = json.loads(choice["message"]["content"])
+    if choice["finish_reason"] != "stop" or not isinstance(value, dict):
+        raise ValueError("incomplete serial response")
+    return value

@@ -12,7 +12,8 @@ from ...http import get_object
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, add_fields, chat_body, check_limits,
                       effort_lowering, reasoning_problem, sampling_lowering,
                       constraint_problem, fields_problem, formats_problem, kv_cache_problem, logprobs_lowering,
-                      request_lowering, speculation_problem, standard_answer, tool_calls_lowering, tool_calls_problem)
+                      request_lowering, speculation_problem, standard_answer, tool_calls_lowering)
+from ..tool_grammar import compose, selected, tool_problem
 from . import v0_7_3
 
 DECLARATIONS = {v0_7_3.RELEASE: v0_7_3}
@@ -44,7 +45,7 @@ def _capacity_problem(limits, primitive: Capacity) -> str | None:
 LIMIT_CHECKS: Mapping[type, Callable] = {
     Weights: _weights_problem, Capacity: _capacity_problem, KVCachePrecision: kv_cache_problem,
     Speculation: speculation_problem, Sampling: fields_problem, Reasoning: reasoning_problem,
-    Constraint: constraint_problem, ToolCalls: tool_calls_problem,
+    Constraint: constraint_problem, ToolCalls: tool_problem,
 }
 
 
@@ -128,6 +129,8 @@ class Basalt(Engine):
         body = chat_body(SERVED_MODEL_NAME, request)
         for lowering in lowerings:
             add_fields("Basalt", body, lowering.request)
+        if selected(lowerings):
+            compose(body, body)
         return body
 
     def read_response(self, raw: Mapping[str, object]) -> dict:

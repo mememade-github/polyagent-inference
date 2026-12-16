@@ -2,6 +2,7 @@
 from ...core.engine import Capability, Evidence, Incompatible
 from ...core.primitives import Capacity, Constraint, Reasoning, REASONING_OFF, SAMPLING_FIELDS, Sampling, ToolCalls, Weights
 from ...core.technique import Guarantee
+from ..tool_grammar import SERIAL, native_conflict
 
 RELEASE = "0.3.33"
 BUILD = "0.1.0+src.b3115d1b4c6010ab18325bbb"
@@ -24,7 +25,7 @@ CAPABILITIES = (
                Evidence.probe("constraint_script_grammar"), Guarantee.HARD),
     Capability(Constraint, "response_format", {"kinds": ("json_object",), "phases": ("answer",)},
                Evidence.probe("json_object"), Guarantee.HARD),
-    Capability(ToolCalls, "tools", TOOLS, Evidence.probe("tool_calls")),
+    Capability(ToolCalls, "tools", TOOLS, Evidence.probe("tool_calls")), SERIAL,
 )
 
 
@@ -35,8 +36,8 @@ def _grammar_with_thinking(primitives) -> bool:
 
 
 INCOMPATIBLE = (
-    Incompatible(frozenset({ToolCalls, Constraint}), "enabled tools conflict with grammar and JSON output",
-                 Evidence.doc("inference/engine/chat/src/templates.rs")),
+    Incompatible(frozenset({ToolCalls, Constraint}), "native tools conflict with grammar and JSON output",
+                 Evidence.doc("inference/engine/chat/src/templates.rs"), native_conflict),
     Incompatible(frozenset({Reasoning, Constraint}), "a custom grammar can suppress requested reasoning",
                  Evidence.probe("grammar_reasoning"), _grammar_with_thinking),
 )
