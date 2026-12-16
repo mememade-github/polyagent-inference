@@ -291,7 +291,7 @@ def json_results(body):
 @pytest.mark.parametrize("message, expected", [
     (TOOL_DELTA, []), ({"content": '{"name":"cat","count":4}'}, [True]), ({"content": ""}, [False])])
 def test_json_check_only_for_the_answer_branch(gateway, message, expected, monkeypatch):
-    choice = {"message": message, "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}
+    choice = {"index": 0, "message": message, "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}
     monkeypatch.setattr(gateway, "_send", lambda prepared: (200, {"choices": [choice]}))
     assert json_results(gateway.complete(COMBINED).body) == expected
 

@@ -139,7 +139,8 @@ def sent(monkeypatch):
 
     def answer(method, url, request=None, timeout=600):
         bodies.append(request)
-        return 200, TWO_ANSWERS
+        count = request.get("n", 1)
+        return 200, {**TWO_ANSWERS, "choices": TWO_ANSWERS["choices"][:count]}
 
     monkeypatch.setattr(chat, "request_json", answer)
     return bodies
@@ -249,3 +250,16 @@ def test_choices_greedy_fails_when_the_engine_serves_the_choices(engine):
 
 def test_choices_greedy_fails_on_an_unrelated_refusal(engine):
     assert not run(engine, "choices_greedy", (400, {"error": {"message": "1 validation error: messages: field required"}}))
+
+
+def test_missing_requested_choice_invalidates_the_reply(gateway, monkeypatch):
+    answer = {**TWO_ANSWERS, "choices": TWO_ANSWERS["choices"][:1]}
+    monkeypatch.setattr(chat, "request_json", lambda *args: (200, answer))
+    assert post(gateway, n=2).status == 502
+
+
+def test_missing_requested_choice_invalidates_the_stream(gateway, monkeypatch):
+    wire = chunk(0, "a", "stop") + b"data: [DONE]\n\n"
+    monkeypatch.setattr(chat, "open_stream", lambda *args: io.BytesIO(wire))
+    events = list(post(gateway, n=2, stream=True).body)
+    assert b"engine_stream_ended_early" in events[-1]

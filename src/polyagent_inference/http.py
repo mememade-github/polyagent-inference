@@ -98,11 +98,35 @@ def open_stream(url: str | Authenticated, body: object, timeout: float = 600):
     return _open(_request("POST", url, body), timeout)
 
 
+def _checked_index(choice: object, part: str, expected: int | None) -> int:
+    if not isinstance(choice, dict) or not isinstance(choice.get(part), dict):
+        raise ValueError(f"expected a choice with a {part} object")
+    # A direct single-answer measurement can consume an unnumbered answer. The gateway relays indices.
+    index = choice.get("index", 0 if expected is None else None)
+    if type(index) is not int or index < 0 or (expected is not None and index >= expected):
+        raise ValueError("invalid choice index")
+    finish = choice.get("finish_reason")
+    if finish is not None and (not isinstance(finish, str) or not finish.strip()):
+        raise ValueError("invalid finish_reason")
+    content = choice[part].get("content")
+    if content is not None and not isinstance(content, str):
+        raise ValueError("invalid response content")
+    return index
+
+
+def _check_indices(indices: set, expected: int | None) -> str | None:
+    if not indices:
+        return "the answer holds no choices"
+    if expected is not None and indices != set(range(expected)):
+        return f"expected {expected} choice(s) starting at index zero"
+    return None
+
+
 @dataclass
 class Ending:
-    """How a chat completion stream ended. It is complete only when its `[DONE]` mark came and every choice it opened
-    got a `finish_reason` (ARCHITECTURE.md section 7)."""
+    """Track completion of each requested choice and the final `[DONE]` (ARCHITECTURE.md section 7)."""
 
+    expected: int | None = None
     done: bool = False
     error: dict | None = None           # an error event the stream carried; it ends the stream
     broken: str | None = None           # why reading the stream failed
@@ -110,9 +134,19 @@ class Ending:
     finished: set = field(default_factory=set)
 
     def take(self, chunk: dict) -> None:
-        choices = chunk.get("choices") or ()
-        self.opened.update(choice.get("index", 0) for choice in choices)
-        self.finished.update(choice.get("index", 0) for choice in choices if choice.get("finish_reason"))
+        choices = chunk.get("choices", [])
+        if not isinstance(choices, list):
+            raise ValueError("expected choices to be a list")
+        for choice in choices:
+            self._take_choice(choice)
+
+    def _take_choice(self, choice: dict) -> None:
+        index = _checked_index(choice, "delta", self.expected)
+        if index in self.finished:
+            raise ValueError("choice data after finish")
+        self.opened.add(index)
+        if choice.get("finish_reason"):
+            self.finished.add(index)
 
     def problem(self) -> str | None:
         """Why the stream is not a complete answer, or None when it is."""
@@ -125,16 +159,16 @@ class Ending:
         unfinished = sorted(self.opened - self.finished)
         if unfinished:
             return f"choice(s) {unfinished} ended without a finish_reason"
-        return None
+        return _check_indices(self.opened, self.expected)
 
 
 class EventStream:
     """The JSON chunks of a server-sent event stream, up to its `[DONE]` mark or an error event, which is kept in
     `ending` and not yielded; `ending` says how the stream ended."""
 
-    def __init__(self, response):
+    def __init__(self, response, expected: int | None = None):
         self._response = response
-        self.ending = Ending()
+        self.ending = Ending(expected)
 
     def __iter__(self) -> Iterator[dict]:
         try:
@@ -164,17 +198,21 @@ class EventStream:
         return (line[len(EVENT_PREFIX):].strip() for line in lines if line.startswith(EVENT_PREFIX))
 
 
-def unfinished_choices(answer: object) -> str | None:
+def unfinished_choices(answer: object, expected: int | None = None) -> str | None:
     """Why a non-streamed body is not a complete chat completion, or None when it is: every choice has a message and
     a `finish_reason`."""
     choices = answer.get("choices") if isinstance(answer, dict) else None
     if not isinstance(choices, list) or not choices:
         return "the answer holds no choices"
-    unfinished = [choice.get("index") for choice in choices
-                  if not choice.get("finish_reason") or "message" not in choice]
-    if unfinished:
-        return f"choice(s) {unfinished} without a message and a finish_reason"
-    return None
+    try:
+        indices = {_checked_index(choice, "message", expected) for choice in choices}
+    except ValueError as failure:
+        return str(failure)
+    if len(indices) != len(choices):
+        return "duplicate choice index"
+    if any(not choice.get("finish_reason") for choice in choices):
+        return "choice without a finish_reason"
+    return _check_indices(indices, expected)
 
 
 def get_object(url: str | Authenticated, timeout: float) -> dict | None:

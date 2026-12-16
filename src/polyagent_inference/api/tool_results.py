@@ -21,7 +21,9 @@ class InvalidCall(Exception):
 def checked_tools(resolution: Resolution) -> ToolCalls | None:
     primitives = resolution.primitives()
     tools = next((p for p in primitives if isinstance(p, ToolCalls)), None)
-    if not tools or not tools.acts():
+    if tools is None:
+        return ToolCalls((), "none")
+    if not tools.acts():
         return tools
     if not tools.strict_names():
         return None

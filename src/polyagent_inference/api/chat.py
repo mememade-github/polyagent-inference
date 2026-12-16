@@ -15,7 +15,8 @@ from ..core.primitives import ToolCalls
 from ..core.request import RequestResolver, Resolution
 from ..engines.common import RESPONSE_KEYS
 from ..engines.tool_grammar import selected
-from ..http import DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, destination, open_stream, request_json
+from ..http import (DONE_MARK, EVENT_PREFIX, OK_STATUS, Ending, EventStream, decoded, destination, open_stream,
+                    request_json, unfinished_choices)
 from .bounds import ImageSlots, ImagesInFlight, check_bounds
 from .normalize import normalize
 from .ops import OUTPUT_CHECKS
@@ -197,10 +198,11 @@ class ChatService:
             return images_in_flight_reply(busy)
         except (OSError, HTTPException, UnicodeDecodeError) as problem:
             return engine_transport_failure(problem)
-        if status != OK_STATUS or not isinstance(raw, dict) or not raw.get("choices"):
+        if status != OK_STATUS:
             return engine_failure_reply(status, raw)
-        if raw.get("error") is not None:
-            return error_reply(ENGINE_FAILURE_STATUS, "engine_failure", ["error in completion"])
+        problem = unfinished_choices(raw, prepared.engine_body.get("n", 1))
+        if problem or raw.get("error") is not None:
+            return error_reply(ENGINE_FAILURE_STATUS, "engine_failure", [problem or "error in completion"])
         try:
             return self._answer(prepared, raw)
         except InvalidCall as problem:
@@ -290,7 +292,8 @@ class ChatService:
     def _events(self, response, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:
         """Relay deltas per choice and release the engine response before telling the caller the stream ended."""
         try:
-            yield from self._relay(EventStream(response), prepared, held)
+            stream = EventStream(response, prepared.engine_body.get("n", 1))
+            yield from self._relay(stream, prepared, held)
         except InvalidCall as problem:
             yield _event(invalid_call(problem).body)
 

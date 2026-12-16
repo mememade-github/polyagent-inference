@@ -2,7 +2,7 @@
 
 ## [2026-12-16] apply | [Guarded serial calls](api/chat-completions.md#guarded-serial-calls)
 
-Check the full request before deployment. Keep the guard active for serial strict auto on the two grammar profiles. Validate execution policy separately.
+Check the full request before deployment. Keep the guard active for serial strict auto on the two grammar profiles. Require every requested choice to finish before accepting the response. Validate execution policy separately.
 
 ## [2026-12-16] maintain | Evidence for operating decisions
 

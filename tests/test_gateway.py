@@ -490,3 +490,42 @@ def test_request_plan_reuses_combination_rejection(gateway, sent):
     refusal = gateway.post("/polyagent/plan", raw)
     actual = gateway.post(COMPLETIONS_PATH, raw)
     assert (sent, refusal.status, refusal) == ([], 400, actual)
+
+
+@pytest.mark.parametrize("bad", [
+    {"choices": [None]}, {"choices": [{"index": 0, "message": {"content": "partial"}}]},
+    {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]},
+    {"choices": [{"index": 0, "finish_reason": "stop"}]},
+    {"choices": [{"index": 0, "message": {"content": 3}, "finish_reason": "stop"}]},
+    {**ENGINE_ANSWER, "error": {"message": "failed"}}, {"choices": ENGINE_ANSWER["choices"] * 2},
+])
+def test_incomplete_completion_is_an_engine_failure(gateway, monkeypatch, bad):
+    monkeypatch.setattr(chat, "request_json", lambda *args: (200, bad))
+    response = post(gateway)
+    assert (response.status, set(response.body)) == (502, {"error"})
+
+
+@pytest.mark.parametrize("wire", [
+    DONE, USAGE + DONE, b'data: {"choices":[null]}\n\n' + DONE,
+    engine_chunk(finish="stop") + engine_chunk(content="late") + DONE,
+    engine_chunk(index=3, finish="stop") + DONE,
+    chat._event({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}) + DONE,
+])
+def test_no_success_marker_without_exact_finished_choice(gateway, monkeypatch, wire):
+    events = streamed(gateway, monkeypatch, wire)
+    assert (last_error(events)["code"], DONE.decode() in events) == ("engine_stream_ended_early", False)
+
+
+def test_unoffered_tool_cannot_escape_in_a_regular_response(gateway, monkeypatch):
+    message = {"tool_calls": [{"id": "id", "type": "function", "function": {"name": "read", "arguments": "{}"}}]}
+    raw = {"choices": [{"index": 0, "message": message, "finish_reason": "tool_calls"}]}
+    monkeypatch.setattr(chat, "request_json", lambda *args: (200, raw))
+    reply = post(gateway)
+    assert (reply.status, reply.body["error"]["code"]) == (502, "invalid_tool_call")
+
+
+def test_unoffered_tool_cannot_escape_in_a_stream(gateway, monkeypatch):
+    delta = {"tool_calls": [{"index": 0, "function": {"name": "read"}}]}
+    wire = chat._event({"choices": [{"index": 0, "delta": delta, "finish_reason": "tool_calls"}]})
+    only, = streamed(gateway, monkeypatch, wire + DONE)
+    assert json.loads(only[6:])["error"]["code"] == "invalid_tool_call"
