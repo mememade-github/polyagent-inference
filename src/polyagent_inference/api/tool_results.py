@@ -1,4 +1,4 @@
-"""Enforce a choice of no calls and check strict calls after the engine's parser."""
+"""Check the caller's tool choice on every response and the arguments of strict functions."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -18,15 +18,13 @@ class InvalidCall(Exception):
     """The engine violated the tool request. Never include the generated arguments in diagnostics."""
 
 
-def checked_tools(resolution: Resolution) -> ToolCalls | None:
+def checked_tools(resolution: Resolution) -> ToolCalls:
     primitives = resolution.primitives()
     tools = next((p for p in primitives if isinstance(p, ToolCalls)), None)
     if tools is None:
         return ToolCalls((), "none")
-    if not tools.acts():
+    if not tools.acts() or not tools.strict_names():
         return tools
-    if not tools.strict_names():
-        return None
     if selected(resolution.lowerings()) or any(isinstance(p, TokenMask) for p in primitives):
         _check_literals(tools, resolution)
     return tools

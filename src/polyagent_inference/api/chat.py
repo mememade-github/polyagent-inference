@@ -110,12 +110,10 @@ class Prepared:
     engine_body: dict
     wants_json: bool
     images: int
-    caller_notes: tuple[dict, ...] = ()     # report entries about the request that no primitive carries
-    checked_tools: ToolCalls | None = None
+    caller_notes: tuple[dict, ...]     # report entries about the request that no primitive carries
+    checked_tools: ToolCalls
 
     def chunks(self, stream: EventStream) -> Iterable[dict]:
-        if not self.checked_tools:
-            return stream
         results = ToolResults(self.checked_tools)
         if selected(self.resolution.lowerings()):
             return serial_stream(stream, self.resolution, results)
@@ -217,10 +215,9 @@ class ChatService:
         payload["model"] = self.name()
         if selected(prepared.resolution.lowerings()):
             payload["choices"] = [decode_choice(payload["choices"], prepared.resolution)]
-        if prepared.checked_tools:
-            results = ToolResults(prepared.checked_tools)
-            results.collect(payload["choices"], "message")
-            results.check()
+        results = ToolResults(prepared.checked_tools)
+        results.collect(payload["choices"], "message")
+        results.check()
         outputs = ChoiceOutputs()
         outputs.collect(payload["choices"], "message")
         payload["polyagent"] = self._report(prepared, outputs)

@@ -280,7 +280,12 @@ def test_basalt_error_followed_by_done_is_relayed_as_error_only(gateway, monkeyp
     assert b"".join(gateway.stream({**REQUEST, "stream": True}).body) == error
 
 
-TOOL_DELTA = {"tool_calls": [{"function": {"name": "get_weather", "arguments": '{"city":"Seoul"}'}}]}
+def weather_call(arguments):
+    return {"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": arguments}}
+
+
+TOOL_MESSAGE = {"tool_calls": [weather_call('{"city":"Seoul"}')]}
+TOOL_DELTA = {"tool_calls": [{"index": 0, **weather_call('{"city":"Seoul"}')}]}
 COMBINED = {**REQUEST, **OFF, "tools": TOOLS, "response_format": SCHEMA_FORMAT}
 
 
@@ -289,7 +294,7 @@ def json_results(body):
 
 
 @pytest.mark.parametrize("message, expected", [
-    (TOOL_DELTA, []), ({"content": '{"name":"cat","count":4}'}, [True]), ({"content": ""}, [False])])
+    (TOOL_MESSAGE, []), ({"content": '{"name":"cat","count":4}'}, [True]), ({"content": ""}, [False])])
 def test_json_check_only_for_the_answer_branch(gateway, message, expected, monkeypatch):
     choice = {"index": 0, "message": message, "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}
     monkeypatch.setattr(gateway, "_send", lambda prepared: (200, {"choices": [choice]}))
@@ -314,7 +319,8 @@ def test_stream_reports_json_for_fragmented_answers_only(gateway, parts, finish,
 
 
 def test_tool_branch_checks_all_text_without_parsing_it_as_json(gateway, monkeypatch):
-    parts = [{"content": "中"}, {"tool_calls": [{"function": {"arguments": "丂"}}]}, {"content": "ヅ"}]
+    call = {"index": 0, **weather_call('{"city":"丂"}')}
+    parts = [{"content": "中"}, {"tool_calls": [call]}, {"content": "ヅ"}]
     wire = io.BytesIO(b"".join(map(event, parts)) + event({}, "tool_calls") + b"data: [DONE]\n\n")
     monkeypatch.setattr("polyagent_inference.api.chat.open_stream", lambda *args: wire)
     chunks = list(gateway.stream({**COMBINED, "stream": True}).body)

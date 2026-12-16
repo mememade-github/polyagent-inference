@@ -269,6 +269,25 @@ def test_stream_report_counts_the_letters_of_the_arguments(events):
     assert events[-1]["polyagent"]["checks"] == [{"check": "script_count", "count": 1}]
 
 
+@pytest.mark.parametrize("ending", [
+    b"",
+    b'data: {"error":{"code":"failed"}}\n\n',
+    b'data: {"choices":[{"index":1,"index":0,"delta":{}}]}\n\ndata: [DONE]\n\n',
+])
+def test_non_strict_call_stays_withheld_on_late_failure(gateway, monkeypatch, ending):
+    wire = CALL_STREAM.removesuffix(b"data: [DONE]\n\n") + ending
+    monkeypatch.setattr(chat, "open_stream", lambda *args, **kwargs: io.BytesIO(wire))
+    only, = post(gateway, tools=[WEATHER], stream=True).body
+    assert set(json.loads(only[6:])) == {"error"}
+
+
+def test_non_strict_call_still_has_to_be_offered(gateway, monkeypatch):
+    monkeypatch.setattr(chat, "request_json", lambda *args: (200, CALL_ANSWER))
+    other = {"type": "function", "function": {"name": "other"}}
+    reply = post(gateway, tools=[other])
+    assert (reply.status, set(reply.body)) == (502, {"error"})
+
+
 # A reply sent back as history: the keys only a reply carries are accepted and not sent on (captured round-8 replies).
 
 VLLM_CALL = {"name": "get_weather", "arguments": "{\"city\": \"Seoul\", \"unit\": \"celsius\"}"}
