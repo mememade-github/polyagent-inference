@@ -8,7 +8,7 @@ Read the relevant topic before choosing a deployment. [Evidence rules](README.md
 
 ## API
 
-- [api/chat-completions.md](api/chat-completions.md) covers [the scope of other endpoints](api/chat-completions.md#scope-of-other-endpoints) and what the gateway accepts and refuses (the `developer` role per engine, a JSON schema sent as given, text parts joined and why, `store`), duplicate JSON keys, response text types and when calls are released, [strict function arguments](api/chat-completions.md#strict-function-arguments), [guarded serial calls](api/chat-completions.md#guarded-serial-calls) and [value constraints by release](api/chat-completions.md#strict-value-constraints), the tool choices each bundled profile honours, `logprobs` and `n` per engine, image parts (a `data:` URL with a base64 payload), the 429 beyond a profile's requests with images in flight, how engine refusals are returned.
+- [api/chat-completions.md](api/chat-completions.md) covers [the scope of other endpoints](api/chat-completions.md#scope-of-other-endpoints) and what the gateway accepts and refuses (the `developer` role per engine, a JSON schema sent as given, text parts joined and why, `store`), duplicate JSON keys, response text types and when calls are released for reuse in history, [strict function arguments](api/chat-completions.md#strict-function-arguments), [guarded serial calls](api/chat-completions.md#guarded-serial-calls) and [value constraints by release](api/chat-completions.md#strict-value-constraints), the tool choices each bundled profile honours, `logprobs` and `n` per engine, image parts (a `data:` URL with a base64 payload), the 429 beyond a profile's requests with images in flight, how engine refusals are returned.
 
 ## Engines
 

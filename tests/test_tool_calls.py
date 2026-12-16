@@ -288,6 +288,31 @@ def test_non_strict_call_still_has_to_be_offered(gateway, monkeypatch):
     assert (reply.status, set(reply.body)) == (502, {"error"})
 
 
+@pytest.mark.parametrize("fields", [{}, {"arguments": None}])
+def test_non_strict_call_needs_a_string_argument_field(gateway, monkeypatch, fields):
+    call = {**HAN_CALL, "function": {"name": "get_weather", **fields}}
+    choice = {**CALL_ANSWER["choices"][0], "message": {"tool_calls": [call]}}
+    monkeypatch.setattr(chat, "request_json", lambda *args: (200, {"choices": [choice]}))
+    reply = post(gateway, tools=[WEATHER])
+    assert (reply.status, reply.body["error"]["code"]) == (502, "invalid_tool_call")
+
+
+@pytest.mark.parametrize("fields, expected", [({}, False), ({"arguments": None}, False), ({"arguments": "{}"}, True)])
+def test_non_strict_arguments_may_arrive_later_without_schema_enforcement(gateway, monkeypatch, fields, expected):
+    first = {**HAN_CALL, "index": 0, "function": {"name": "get_weather"}}
+    last = {"index": 0, "function": fields}
+    pieces = [{"index": 0, "delta": {"tool_calls": [first]}},
+              {"index": 0, "delta": {"tool_calls": [last]}, "finish_reason": "tool_calls"}]
+    wire = b"".join(chat._event({"choices": [piece]}) for piece in pieces) + b"data: [DONE]\n\n"
+    monkeypatch.setattr(chat, "open_stream", lambda *args, **kwargs: io.BytesIO(wire))
+    events = list(post(gateway, tools=[WEATHER], stream=True).body)
+    if expected:
+        assert [json.loads(event[6:])["choices"][0] for event in events[:2]] == pieces
+        return
+    only, = events
+    assert json.loads(only[6:])["error"]["code"] == "invalid_tool_call"
+
+
 # A reply sent back as history: the keys only a reply carries are accepted and not sent on (captured round-8 replies).
 
 VLLM_CALL = {"name": "get_weather", "arguments": "{\"city\": \"Seoul\", \"unit\": \"celsius\"}"}

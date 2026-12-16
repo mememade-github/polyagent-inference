@@ -2,7 +2,7 @@
 
 ## [2026-12-16] apply | [Guarded serial calls](api/chat-completions.md#guarded-serial-calls)
 
-Check the full request before deployment. Check native tool limits separately from guarded serial calls on the two grammar profiles. Use [unambiguous JSON](api/chat-completions.md#what-the-gateway-accepts-today) and require every requested choice to finish before accepting the response. Wait for normal stream completion even for non-strict tools. Validate execution policy separately.
+Check the full request before deployment. Check native tool limits separately from guarded serial calls on the two grammar profiles. Use [unambiguous JSON](api/chat-completions.md#what-the-gateway-accepts-today) and require every requested choice to finish before accepting the response. Require [string arguments](api/chat-completions.md#strict-function-arguments) and normal stream completion even for non-strict tools. Validate execution policy separately.
 
 ## [2026-12-16] maintain | Evidence for operating decisions
 

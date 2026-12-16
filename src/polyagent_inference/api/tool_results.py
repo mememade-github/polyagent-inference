@@ -54,11 +54,14 @@ class Call:
             raise InvalidCall("invalid function call")
         self.identifier += _text(part, "id")
         self.name += _text(function, "name")
-        self.arguments.append(_text(function, "arguments"))
+        if function.get("arguments") is not None:
+            self.arguments.append(_text(function, "arguments"))
 
     def check(self, functions: dict) -> None:
         if not self.identifier or self.name not in functions:
             raise InvalidCall("missing call ID or unexpected function")
+        if not self.arguments:
+            raise InvalidCall("missing function arguments")
         function = functions[self.name]
         if function.get("strict") and not valid_arguments(function["parameters"], "".join(self.arguments)):
             raise InvalidCall("arguments do not match the strict tool schema")
