@@ -17,7 +17,7 @@ Verify [the approved action and final answer](api/chat-completions.md#verifying-
 
 ## Techniques
 
-- Choose [letter restrictions](techniques/script-guard.md), [reasoning settings by engine](techniques/reasoning-policy.md), [drafting](techniques/speculative-decoding.md) and [KV cache precision](techniques/kv-cache-precision.md).
+- Choose [letter restrictions](techniques/script-guard.md), [reasoning budgets and grammar compatibility](techniques/reasoning-policy.md), [drafting](techniques/speculative-decoding.md) and [KV cache precision](techniques/kv-cache-precision.md).
 - [Measure speed and accuracy](operations/measurement.md) against a control with the same inputs.
 
 See [implemented scope](../PROJECT.md), [design and engine facts](../ARCHITECTURE.md#13-engine-facts), [current decisions](log.md) and [evidence rules](README.md).
