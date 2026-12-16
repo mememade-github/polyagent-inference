@@ -6,7 +6,7 @@ from typing import Callable, Mapping, Sequence
 
 from ...core.engine import (Capability, ChatRequest, Engine, Incompatible, LaunchPatch, LaunchSpec, Lowering,
                             Mount, Wanted, merged_mounts, merged_settings)
-from ...core.primitives import (Capacity, Constraint, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
+from ...core.primitives import (Capacity, Constraint, ImageInput, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
                                 Sampling, Speculation, ToolCalls, Weights)
 from ...http import get_object
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, JSON_FORMAT_FIELDS, add_fields, chat_body, check_limits,
@@ -42,6 +42,14 @@ def _capacity_problem(limits, primitive: Capacity) -> str | None:
     return None
 
 
+def _image_problem(limits, wanted: Wanted) -> str | None:
+    if wanted.model.name != limits["model"]:
+        return f"dynamic vision requires {limits['model']}"
+    if wanted.primitive.max_pixels != limits["max_pixels"]:
+        return f"the processor fixes max_pixels at {limits['max_pixels']}"
+    return None
+
+
 LIMIT_CHECKS: Mapping[type, Callable] = {
     Weights: _weights_problem, Capacity: _capacity_problem, KVCachePrecision: kv_cache_problem,
     Speculation: speculation_problem, Sampling: fields_problem, Reasoning: reasoning_problem,
@@ -58,6 +66,10 @@ def _weights(capability: Capability, primitive: Weights) -> Lowering:
 def _capacity(capability: Capability, primitive: Capacity) -> Lowering:
     settings = {"--max-context": primitive.context_tokens, "--max-running": primitive.parallel}
     return Lowering(capability, LaunchPatch(settings))
+
+
+def _images(capability: Capability, primitive: ImageInput) -> Lowering:
+    return Lowering(capability, LaunchPatch(capability.settings))
 
 
 def _kv(capability: Capability, primitive: KVCachePrecision) -> Lowering:
@@ -83,7 +95,7 @@ def _constraint(capability: Capability, primitive: Constraint) -> Lowering:
 
 
 LOWERINGS: Mapping[type, Callable] = {
-    Weights: _weights, Capacity: _capacity, KVCachePrecision: _kv, Speculation: _speculation,
+    Weights: _weights, Capacity: _capacity, ImageInput: _images, KVCachePrecision: _kv, Speculation: _speculation,
     Sampling: sampling_lowering, Reasoning: effort_lowering, ReasoningBudget: _budget,
     Constraint: _constraint, ToolCalls: tool_calls_lowering, LogProbs: logprobs_lowering,
 }
@@ -108,6 +120,8 @@ class Basalt(Engine):
         return DECLARATIONS[self.release].INCOMPATIBLE
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
+        if isinstance(wanted.primitive, ImageInput):
+            return _image_problem(capability.limits, wanted)
         return check_limits(LIMIT_CHECKS, capability, wanted.primitive)
 
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:

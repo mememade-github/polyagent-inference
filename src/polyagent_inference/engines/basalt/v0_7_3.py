@@ -1,6 +1,6 @@
 """Qwen4 declarations for Basalt v0.7.3. Source paths refer to the release tag."""
 from ...core.engine import Capability, Evidence, Incompatible
-from ...core.primitives import (Capacity, Constraint, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
+from ...core.primitives import (Capacity, Constraint, ImageInput, KVCachePrecision, LogProbs, Reasoning, ReasoningBudget,
                                 SAMPLING_FIELDS, Sampling, Speculation, ToolCalls, Weights)
 from ...core.technique import Guarantee
 from ..tool_grammar import SERIAL, native_conflict
@@ -18,6 +18,8 @@ CAPABILITIES = (
     Capability(Weights, "--model", {"formats": ("basalt",)}, Evidence.probe("identify"), families=frozenset({"qwen4"})),
     Capability(Capacity, "--max-context, --max-running", {"context_tokens": 1048576, "parallel": 64},
                Evidence.probe("capacity")),
+    Capability(ImageInput, "--vision", {"model": "qwen4-35b-a3b", "max_pixels": 16777216},
+               Evidence.probe("image_pixel_cap"), families=frozenset({"qwen4"}), settings={"--vision": "dynamic"}),
     Capability(KVCachePrecision, "--kv", {"dtypes": ("fp16", "int8", "nvfp4")}, QWEN4),
     Capability(Speculation, "--drafter, --spec", {"methods": ("mtp", "dflash2"), "max_tokens": 7},
                Evidence.doc("src/models/qwen4exp/cli/options.cpp")),

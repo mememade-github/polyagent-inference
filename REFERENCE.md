@@ -262,6 +262,12 @@ and its new name in `ENGINE`. Remove `speculative_decoding` to disable
 drafting or change its parameters to `{"method":"mtp","tokens":1}`.
 Removing `script_guard` from the profile closes raw GBNF at launch.
 
+For [image input](knowledge/engines/basalt.md#image-input) on Qwen4-35B-A3B,
+add `"images": {"per_prompt": 1, "max_pixels": 16777216, "in_flight": 1}`
+inside `serving` in a separate copy. Use that file for all commands and
+its `name` for chat requests. Omit `image_url.detail`. Check the colour,
+pixel and slot probes before use.
+
 ### Magnitude on one RTX 5090
 
 Use a dedicated card, a private Docker network `NET` and a separate Python

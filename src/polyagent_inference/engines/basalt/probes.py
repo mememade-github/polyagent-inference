@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ...http import request_json
 from ...techniques.quality.script_guard import ScriptGuard, gbnf_outside, guarded_letters
+from ..image_probes import ImageProbes
 from ..output_probes import OutputProbes
 from ..probe import (CHAT_PATH, PROBE_TIMEOUT_SECONDS, SCHEMA_FORMAT, SCHEMA_PROMPT, ProbeResult, ProbeTarget, get_json, guarded,
                      SPLIT_LETTERS_PROMPT, matches_schema, post_json, refused_for, split_letters_result)
@@ -99,6 +100,10 @@ def serial_grammar(target: ProbeTarget) -> ProbeResult:
 
 
 TOOLS = ToolProbes(SERVED_MODEL_NAME)
+IMAGES = ImageProbes(SERVED_MODEL_NAME, DIRECT)
+IMAGE_PROBES = {check.__name__: guarded(check.__name__, check) for check in (
+    IMAGES.image_colours, IMAGES.image_pixel_cap,
+)}
 OUTPUT = OutputProbes(SERVED_MODEL_NAME, DIRECT)
 PROBES = {check.__name__: guarded(check.__name__, check) for check in (
     identify, capacity, reasoning_budget, constraint_json_schema, constraint_script_grammar,

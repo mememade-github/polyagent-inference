@@ -23,7 +23,6 @@ from polyagent_inference.engines import image_probes
 from polyagent_inference.engines import probes_with_images
 from polyagent_inference.engines import probes as probes_for
 from polyagent_inference.engines.image_probes import ImageProbes, capped_tokens, row_tokens
-from polyagent_inference.engines.basalt.adapter import Basalt
 from polyagent_inference.engines.probe import ProbeTarget, guarded
 from polyagent_inference.engines.vllm.adapter import VLLM
 from polyagent_inference.measure.load import GeneratedImages, Load
@@ -127,10 +126,6 @@ def test_engine_without_a_declaration_rejects_the_profile():
     with pytest.raises(Rejected) as caught:
         Planner(FakeEngine(), None, catalogue()).plan(image_profile(), dataclasses.replace(MODEL, inputs={"image"}))
     assert caught.value.reasons == ["profile: no mechanism declared for ImageInput in fake 1"]
-
-
-def test_basalt_release_declares_no_image_input():
-    assert Basalt("0.7.3").undeclared(ImageInput, MODEL) == "no mechanism declared for ImageInput in basalt 0.7.3"
 
 
 # The vLLM launch.

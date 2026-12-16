@@ -1,5 +1,5 @@
-"""Probes of image input against an engine (ARCHITECTURE.md section 12). A profile that opens image input runs the
-first three; a text-only launch of a family whose checkpoints take images runs the last.
+"""Probes of image input against an engine (ARCHITECTURE.md section 12). Run colour and pixel probes for image
+profiles. Only vLLM enforces the profile's image count in the engine as well as the gateway.
 
 - `image_colours`: two images of one solid colour each, red and blue; each answer names its colour as a word and
   not the other colour;
@@ -10,7 +10,7 @@ first three; a text-only launch of a family whose checkpoints take images runs t
   documented; an engine that ignores the image fails;
 - `image_refused`: a text-only launch refuses one image for that reason.
 
-The refusal reasons are the vLLM build's messages (round 12), the only release that declares image input.
+The refusal reasons are the vLLM build's messages (round 12).
 """
 from __future__ import annotations
 

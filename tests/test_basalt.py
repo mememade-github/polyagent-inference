@@ -9,7 +9,7 @@ import pytest
 from polyagent_inference import cli
 from polyagent_inference.api.chat import ChatService
 from polyagent_inference.core.engine import ChatRequest, Lowering, Unsupported
-from polyagent_inference.core.plan import Rejected
+from polyagent_inference.core.plan import Rejected, RequestRejected
 from polyagent_inference.core.primitives import Capacity, KVCachePrecision, Speculation, Weights
 from polyagent_inference.engines import engine, probes
 from polyagent_inference.engines.basalt import adapter
@@ -50,6 +50,51 @@ def test_no_masks_or_markers_derived_from_the_pack(setup):
 def flags(plan):
     arguments = plan.launch.arguments
     return dict(zip(arguments[::2], arguments[1::2], strict=True))
+
+
+def image_plan(setup, **overrides):
+    images = {"per_prompt": 1, "max_pixels": 16777216, "in_flight": 1, **overrides}
+    profile = replace(PROFILE, serving={**PROFILE.serving, "images": images})
+    return replace(setup, profile=profile).plan()
+
+
+def test_bundled_text_launch_keeps_vision_off(setup):
+    assert "--vision" not in flags(setup.plan())
+
+
+def test_image_launch_enables_the_dynamic_encoder(setup):
+    assert flags(image_plan(setup))["--vision"] == "dynamic"
+
+
+@pytest.fixture
+def image_service(setup):
+    return ChatService(image_plan(setup), setup.engine, "http://engine.invalid")
+
+
+def image_message():
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+    return {"role": "user", "content": [image]}
+
+
+def test_image_part_reaches_the_engine_unchanged(image_service):
+    request = {**REQUEST, "messages": [image_message()]}
+    assert image_service._prepare(request).engine_body["messages"] == [image_message()]
+
+
+def test_gateway_checks_image_count_across_messages(image_service):
+    with pytest.raises(RequestRejected, match="at most 1"):
+        image_service._prepare({**REQUEST, "messages": [image_message(), image_message()]})
+
+
+def test_image_launch_refuses_a_different_processor_cap(setup):
+    with pytest.raises(Rejected, match="max_pixels"):
+        image_plan(setup, max_pixels=4194304)
+
+
+def test_other_qwen4_models_cannot_inherit_the_a3b_pixel_bound(setup):
+    other = replace(setup, model=replace(MODEL, name="different-qwen4"))
+    with pytest.raises(Rejected, match="dynamic vision requires"):
+        image_plan(other)
 
 
 @pytest.mark.parametrize("name, value", [

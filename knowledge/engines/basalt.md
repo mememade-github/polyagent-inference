@@ -28,7 +28,13 @@ For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](..
 | MTP, one draft token | tried, not adopted | The adapter accepts it. At 16 and above it trailed DFlash 2. |
 | DFlash 2, seven draft tokens | adopted | Faster than drafting off on the guarded workload at 16, 28 and 40. |
 | INT8 KV instead of NVFP4 | tried, not adopted | Nearly identical throughput at 32 and still over the latency bound at 48. |
-| Images with `--vision dynamic` | tried, not adopted | The raw one-slot colour probe identified red and blue. The profile's image count and pixel limits have no verified mapping. |
+| [Images with `--vision dynamic`](#image-input) | opt in | The processor fixes the pixel cap. The gateway limits image count and concurrency. |
+
+## Image input
+
+Use the [image settings](../../REFERENCE.md#basalt-on-one-rtx-5090) in a separate profile. The [Qwen4-35B-A3B processor](https://github.com/jesdga95/basalt/blob/v0.7.3/include/basalt/models/qwen4exp/vision_geometry.hpp) caps the encoded image at 16,384 merged tokens (16,777,216 pixels). A smaller profile cap cannot be honoured. In the [dedicated run](../operations/measurement.md#engine-choice-and-request-guarantees), 4096×4096, 4097×4096 and 8192×8192 PNGs all added 16,386 prompt tokens including markers. The gateway refused two images together, returned 429 for a second image request during processing and accepted one after completion.
+
+Keep latency-sensitive text off this profile during large images. The engine reported 28 slots at startup, but four short text requests alongside one 4096×4096 frame took about 4.9 s each. The image request took 5.2 s. The text-only measurements below do not predict mixed latency.
 
 ## Results
 
