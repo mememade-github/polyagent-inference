@@ -27,6 +27,18 @@ Select the [Magnitude vision profile](../../REFERENCE.md#magnitude-on-one-rtx-50
 
 The processor cap is 4,194,304 pixels. In the [single-card run](../operations/measurement.md#engine-choice-and-request-guarantees), 2048×2048, 2049×2048 and 4096×4096 PNGs each added 4,098 prompt tokens. Decoding happens before scaling. ICN rejected an 8192×8192 PNG for exceeding decoder capacity.
 
+### Vision memory and mixed traffic
+
+Size for the [client workload](../operations/measurement.md#engine-choice-and-request-guarantees) and allow for startup. Sampled GPU use on the whole RTX 5090 reached 26,165 MiB on Magnitude after the probes, before the first client workload. The order of Basalt and Magnitude changed between workloads.
+
+| Dedicated vision profile, 32,768 context | Profile `parallel` | Peak MiB, 35 requests | Peak MiB, five short requests |
+|---|---:|---:|---:|
+| vLLM | 40 | 30,836 | 30,836 |
+| Basalt v0.7.3 | 28 | 26,196 | 25,088 |
+| Magnitude 0.3.33 | 1 | 25,560 | 25,106 |
+
+Do not serialize all text behind an image based on Magnitude's `parallel` setting alone. In two warm trials four concurrent short answers each reached the client before the image answer. First content took 69–74 ms for those eight text requests and 58–80 ms for eight text-only controls. The two image streams finished in 1.28–1.37 s. Recheck with longer prompts and the intended arrival rate before setting a latency target.
+
 ## Results
 
 ### Startup and request boundaries
@@ -39,7 +51,7 @@ Missing and incorrect tokens returned 401 on model listings, chat, hardware, loc
 
 `probe` verified build, primary path, context, drafter setting, reasoning, grammar, JSON object and tool choices. For `ヅㄱ丂` the unguarded answer contained two banned letters and the guarded one zero, retaining `ㄱ`. No token in the primary shard’s decoded vocabulary contains any of the three full UTF-8 sequences (`e38385`, `e384b1` and `e4b882`). This establishes that the copies crossed token boundaries. The native API did not report the sampled token IDs. A permitted Hangul word survived.
 
-Keep the [adapter's rejection](../../src/polyagent_inference/engines/magnitude/v0_3_33.py) of a custom grammar with reasoning enabled. [ICN selects pure content](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/chat/src/templates.rs#L379-L396) for a raw grammar. At high effort the copy request's reasoning field fell from 254 characters to zero. [Allowing a thinking block](../operations/measurement.md#engine-choice-and-request-guarantees) left that field empty. Requiring the block put its tags in the answer on a factoring task and exhausted the token budget on the copy task. Do not interpret tags inside answer text as a separate reasoning field.
+Keep reasoning off when using a custom grammar. [ICN selects pure content](https://github.com/magnitudedev/magnitude/blob/7f57385b23d5131e70c17a400fddaa02bd1981d6/inference/engine/chat/src/templates.rs#L379-L396) for a raw grammar. At high effort the copy request's reasoning field fell from 254 characters to zero. [Requiring a thinking block](../operations/measurement.md#engine-choice-and-request-guarantees) put its tags in the answer and could exhaust the token budget. Bounding the block at 1,024 characters still left the reasoning field empty on all 12 replays. Even after extracting the answer and trimming whitespace, two of six lookup codes were wrong. Do not interpret tags in answer text as a separate reasoning field.
 
 Active tools with grammar or JSON output returned native HTTP 400. A named or required call emitted `/wrong/FAIL.ini` despite the strict path pattern. The gateway rejects native strict calls even with the guard off. For [guarded serial calls](../api/chat-completions.md#guarded-serial-calls), keep the guard on.
 
