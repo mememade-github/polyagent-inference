@@ -160,3 +160,14 @@ def test_engine_error_outweighs_a_well_formed_call(service, monkeypatch):
     response = {**answer(CALL), "error": {"message": "failed"}}
     reply = complete(service, monkeypatch, response)
     assert (reply.status, set(reply.body), CALL in str(reply.body)) == (502, {"error"}, False)
+
+
+def test_nontext_reasoning_blocks_a_serial_call(service, monkeypatch):
+    reply = complete(service, monkeypatch, answer(CALL, reasoning_content=42))
+    assert (reply.status, set(reply.body)) == (502, {"error"})
+
+
+def test_duplicate_finish_cannot_release_a_serial_call(service, monkeypatch):
+    data = fragment(CALL, "stop").replace(b'"finish_reason":', b'"finish_reason":"length","finish_reason":')
+    only, = stream(service, monkeypatch, data + DONE)
+    assert set(json.loads(only[6:])) == {"error"}

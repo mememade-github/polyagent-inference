@@ -5,12 +5,12 @@ This is independent of the schema for response_format.
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 from typing import Iterator
 
 from .rejection import reject
+from ..http import parse_json
 
 VALUE_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool}
 KEYS = {"object": {"properties", "required", "additionalProperties"}, "array": {"items"},
@@ -100,16 +100,9 @@ def literals(schema: dict) -> Iterator[str]:
         yield from literals(child)
 
 
-def unique_keys(pairs: list) -> dict:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate argument key")
-    return result
-
-
 def valid_arguments(schema: dict, arguments: str) -> bool:
     try:
-        value = json.loads(arguments, object_pairs_hook=unique_keys)
+        value = parse_json(arguments)
         return _matches(schema, value)
     except (ValueError, RecursionError):
         return False

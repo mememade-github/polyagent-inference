@@ -492,11 +492,26 @@ def test_request_plan_reuses_combination_rejection(gateway, sent):
     assert (sent, refusal.status, refusal) == ([], 400, actual)
 
 
+@pytest.mark.parametrize("path", ["/polyagent/plan", COMPLETIONS_PATH])
+def test_duplicate_request_keys_are_refused_before_routing(gateway, sent, path):
+    raw = json.dumps(REQUEST).replace('"temperature":', '"temperature": 1, "temperature":')
+    reply = gateway.post(path, raw.encode())
+    assert (reply.status, reply.body["error"]["code"], sent) == (400, "invalid_json", [])
+
+
+def test_ambiguous_finish_cannot_hide_a_cut(gateway, monkeypatch):
+    text = json.dumps(ENGINE_ANSWER).replace('"finish_reason":', '"finish_reason": "length", "finish_reason":')
+    monkeypatch.setattr(chat, "request_json", lambda *args: (200, decoded(text)))
+    reply = post(gateway)
+    assert (reply.status, set(reply.body)) == (502, {"error"})
+
+
 @pytest.mark.parametrize("bad", [
     {"choices": [None]}, {"choices": [{"index": 0, "message": {"content": "partial"}}]},
     {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]},
     {"choices": [{"index": 0, "finish_reason": "stop"}]},
     {"choices": [{"index": 0, "message": {"content": 3}, "finish_reason": "stop"}]},
+    {"choices": [{"index": 0, "message": {"reasoning": 42}, "finish_reason": "stop"}]},
     {**ENGINE_ANSWER, "error": {"message": "failed"}}, {"choices": ENGINE_ANSWER["choices"] * 2},
 ])
 def test_incomplete_completion_is_an_engine_failure(gateway, monkeypatch, bad):
@@ -507,6 +522,8 @@ def test_incomplete_completion_is_an_engine_failure(gateway, monkeypatch, bad):
 
 @pytest.mark.parametrize("wire", [
     DONE, USAGE + DONE, b'data: {"choices":[null]}\n\n' + DONE,
+    engine_chunk(finish="stop").replace(b'"index": 0', b'"index": 1, "index": 0') + DONE,
+    chat._event({"choices": [{"index": 0, "delta": {"reasoning_content": 42}, "finish_reason": "stop"}]}) + DONE,
     engine_chunk(finish="stop") + engine_chunk(content="late") + DONE,
     engine_chunk(index=3, finish="stop") + DONE,
     chat._event({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}) + DONE,

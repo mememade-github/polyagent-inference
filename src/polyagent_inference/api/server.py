@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar, Iterable, Mapping
 
 from .chat import COMPLETIONS_PATH, ChatService, Reply, error_reply
-from ..http import OK_STATUS
+from ..http import OK_STATUS, parse_json
 from .describe import describe
 
 MAX_BODY_BYTES = 8 << 20
@@ -47,7 +47,7 @@ class Gateway:
         if path not in (COMPLETIONS_PATH, PLAN_PATH):
             return NOT_FOUND
         try:
-            body = json.loads(raw.decode("utf-8"))
+            body = parse_json(raw.decode("utf-8"))
         except ValueError:
             return INVALID_JSON
         if not isinstance(body, dict):

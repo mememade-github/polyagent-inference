@@ -16,6 +16,7 @@ EVENT_PREFIX = "data:"
 DONE_MARK = "[DONE]"
 JSON_HEADERS = {"Content-Type": "application/json"}
 OK_STATUS = 200
+TEXT_FIELDS = ("content", "reasoning_content", "reasoning")
 # What reading a stream can raise when it is cut: the connection, the chunked framing, or a chunk that is not JSON.
 STREAM_FAILURES = (OSError, ValueError, http.client.HTTPException)
 
@@ -85,10 +86,22 @@ def _read(request: urllib.request.Request, timeout: float) -> tuple[int, str]:
         return response.status, response.read().decode("utf-8")
 
 
+def _unique_keys(pairs: list) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return result
+
+
+def parse_json(text: str) -> object:
+    """Reject ambiguous fields before a later value can replace an earlier one."""
+    return json.loads(text, object_pairs_hook=_unique_keys)
+
+
 def decoded(text: str) -> object:
     """A JSON body as data; anything else as its first characters."""
     try:
-        return json.loads(text)
+        return parse_json(text)
     except ValueError:
         return text[:RAW_CHARACTERS]
 
@@ -108,8 +121,7 @@ def _checked_index(choice: object, part: str, expected: int | None) -> int:
     finish = choice.get("finish_reason")
     if finish is not None and (not isinstance(finish, str) or not finish.strip()):
         raise ValueError("invalid finish_reason")
-    content = choice[part].get("content")
-    if content is not None and not isinstance(content, str):
+    if any(not isinstance(choice[part].get(key), (str, type(None))) for key in TEXT_FIELDS):
         raise ValueError("invalid response content")
     return index
 
@@ -184,7 +196,7 @@ class EventStream:
         if payload == DONE_MARK:
             self.ending.done = True
             return None
-        chunk = json.loads(payload)
+        chunk = parse_json(payload)
         if not isinstance(chunk, dict):
             raise ValueError("expected a JSON object in the engine event")
         if chunk.get("error") is not None:

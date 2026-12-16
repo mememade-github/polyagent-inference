@@ -7,15 +7,14 @@ from typing import Iterator
 from uuid import uuid4
 
 from ..core.request import Resolution
-from ..http import EventStream
+from ..http import TEXT_FIELDS, EventStream, parse_json
 from .ops import script_count
 from .tool_results import InvalidCall, ToolResults
-from .tool_schema import unique_keys
 
 
 def _decode(text: str, resolution: Resolution) -> dict:
     try:
-        value = json.loads(text, object_pairs_hook=unique_keys)
+        value = parse_json(text)
         decoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
         decoded.encode("utf-8")
     except (ValueError, RecursionError):
@@ -60,11 +59,8 @@ def decode_choice(choices: list, resolution: Resolution) -> dict:
 
 def _append(parts: dict, choice: dict) -> None:
     delta = _part(choice, "delta")
-    for key in ("content", "reasoning_content", "reasoning"):
-        value = delta.get(key)
-        if value is not None and not isinstance(value, str):
-            raise InvalidCall("invalid serial fragment")
-        parts[key].append(value or "")
+    for key in TEXT_FIELDS:
+        parts[key].append(delta.get(key) or "")
 
 
 def _metadata(result: dict, chunk: dict) -> None:
