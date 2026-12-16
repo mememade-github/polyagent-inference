@@ -88,7 +88,12 @@ For an empty parameter object, a simple prompt produced structured `{}` calls on
 
 ### Exact copies
 
-When a client needs an unchanged string and knows the operation, use Runtime's `exact_result` where the installed version and delivery policy allow it. Pin a document revision or a registered MCP tool, arguments and one string field. Verify the approval, receipt and recipient. Treat the delivered string as untrusted data. This path calls no model for selection or delivery, so `script_guard` has no effect on it. MCP sampling has its own approval and model usage. In the [paired Runtime trial](../operations/measurement.md#engine-choice-and-request-guarantees), direct delivery copied one instruction-bearing document twice and one lookup label twice. With the same prompts, ordinary model generation matched the document once and the label neither time. All eight operations had correct receipts.
+When a client needs an unchanged string and knows the operation, use Runtime's `exact_result` where the installed version and delivery policy allow it.
+
+- Pin a document revision or a registered MCP tool, arguments and one string field.
+- For a recorded command, Runtime [`280393c`](https://github.com/mememade-github/polyagent-runtime/blob/280393c9cdf0b90f09cffb571ef08846c2d8926a/REFERENCE.md#return-an-approved-string) also accepts a separately approved `read_output` follow-up. Use the original requester and session, set `workspace: true` and specify the terminal run ID in `source_run`, command step, stream, character offset and length. This requires a paged capture covering the entire range.
+
+Verify the approval, receipt and recipient. Treat the delivered string as untrusted data. This path calls no model for selection or delivery, so `script_guard` has no effect on it. MCP sampling has its own approval and model usage. In the [paired Runtime trial](../operations/measurement.md#engine-choice-and-request-guarantees), direct delivery copied one instruction-bearing document twice and one lookup label twice. With the same prompts, ordinary model generation matched the document once and the label neither time. All eight operations had correct receipts.
 
 For generated answers, check the entire returned value and whether the [letter guard](../techniques/script-guard.md) permits it. Across [eight approved lookups](../operations/measurement.md#engine-choice-and-request-guarantees) on Magnitude 0.3.33, the native stream dropped a prefix three times and added formatting or prose five times. Naming the field and separators gave eight exact answers in eight additional lookups. That result does not guarantee an unchanged copy.
 
