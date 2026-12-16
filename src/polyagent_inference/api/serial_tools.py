@@ -93,10 +93,19 @@ def serial_stream(stream: EventStream, resolution: Resolution, results: ToolResu
     chunk = _collect(stream)
     if stream.ending.problem():
         return
-    choice = decode_choice(chunk["choices"], resolution)
+    choice = decode_choice(chunk.pop("choices"), resolution)
     results.collect([choice], "message")
     results.check()
+    yield from _events(chunk, choice)
+
+
+def _events(metadata: dict, choice: dict) -> Iterator[dict]:
+    """Keep the finish separate so streaming proxies cannot defer it past the report."""
+    usage = metadata.pop("usage", None)
     delta = choice.pop("message")
     for call in delta.get("tool_calls", []):
         call["index"] = 0
-    yield {**chunk, "choices": [{**choice, "delta": delta}]}
+    yield {**metadata, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
+    yield {**metadata, "choices": [{**choice, "delta": {}}]}
+    if usage is not None:
+        yield {**metadata, "choices": [], "usage": usage}

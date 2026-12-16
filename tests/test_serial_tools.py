@@ -117,11 +117,25 @@ def test_stream_holds_fragments_and_preserves_usage(service, monkeypatch):
     wire = fragment(CALL[:10]) + fragment(CALL[10:], "stop") + event(choices=[], usage=usage) + DONE
     chunks = stream(service, monkeypatch, wire)
     parsed = [json.loads(chunk[6:]) for chunk in chunks[:-1]]
-    choice, = parsed[0]["choices"]
+    data, finish, metering, report = parsed
+    choice, = data["choices"]
     call, = choice["delta"]["tool_calls"]
-    metering, = [item["usage"] for item in parsed if item.get("usage")]
-    assert (choice["finish_reason"], call["index"], json.loads(call["function"]["arguments"]), metering, chunks[-1]) == (
-        "tool_calls", 0, ARGS, usage, DONE)
+    terminal = [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
+    assert (choice["finish_reason"], call["index"], json.loads(call["function"]["arguments"]),
+            finish["choices"], metering["choices"], report["polyagent"]["profile"],
+            [item.get("usage") for item in parsed], chunks[-1]) == (
+        None, 0, ARGS, terminal, [], service.name(), [None, None, usage, None], DONE)
+
+
+def test_answer_finishes_before_report_without_inventing_usage(service, monkeypatch):
+    chunks = stream(service, monkeypatch, fragment('{"answer":"서울"}', "stop", reasoning_content="ok") + DONE)
+    parsed = [json.loads(chunk[6:]) for chunk in chunks[:-1]]
+    data, finish, report = parsed
+    choice, = data["choices"]
+    answer = {"role": "assistant", "content": "서울", "reasoning_content": "ok"}
+    terminal = [{"index": 0, "delta": {}, "finish_reason": "stop"}]
+    assert (choice["delta"], choice["finish_reason"], finish["choices"], report["choices"],
+            [item.get("usage") for item in parsed], chunks[-1]) == (answer, None, terminal, [], [None] * 3, DONE)
 
 
 @pytest.mark.parametrize("wire", [
