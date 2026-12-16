@@ -1,6 +1,6 @@
 # Chat Completions API
 
-The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/models` (entries with `created`), `GET /v1/models/{id}`, `GET /health` and `GET /polyagent/plan`, with a closed request schema: a field it does not know is refused, never forwarded. A stream that did not complete ends in an error event, never in `[DONE]`. Tool calling, `logprobs` and `n` work on every bundled profile, within what its engine release honours, and pass through as the engine wrote them; image parts only on a profile that opens image input.
+The gateway serves `POST /v1/chat/completions` (streaming and not), `GET /v1/models` (entries with `created`), `GET /v1/models/{id}`, `GET /health` and [GET and POST plan inspection](../../REFERENCE.md#service-commands), with a closed request schema: a field it does not know is refused, never forwarded. A stream that did not complete ends in an error event, never in `[DONE]`. The tables below give the profile limits for tools, `logprobs` and `n`. Image parts require a vision profile.
 
 ## Premises
 

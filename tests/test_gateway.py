@@ -471,3 +471,22 @@ def test_a_stream_cut_by_the_connection_ends_with_the_gateways_error_event(gatew
 def test_a_complete_stream_passes_the_engine_fingerprint(gateway, monkeypatch):
     events = streamed(gateway, monkeypatch, engine_chunk(finish="stop", system_fingerprint="test-fingerprint") + DONE)
     assert json.loads(events[0][len("data:"):])["system_fingerprint"] == "test-fingerprint"
+
+
+def test_request_plan_matches_generation_without_contacting_engine(gateway, sent):
+    text = json.dumps(REQUEST)
+    raw = text.encode()
+    preview = gateway.post("/polyagent/plan", raw)
+    calls = list(sent)
+    actual = gateway.post(COMPLETIONS_PATH, raw)
+    report = actual.body["polyagent"]
+    expected = {key: value for key, value in report.items() if key != "checks"}
+    assert (calls, preview) == ([], chat.Reply(200, actual.headers, expected))
+
+
+def test_request_plan_reuses_combination_rejection(gateway, sent):
+    text = json.dumps({**REQUEST, "stream": True, "n": 2})
+    raw = text.encode()
+    refusal = gateway.post("/polyagent/plan", raw)
+    actual = gateway.post(COMPLETIONS_PATH, raw)
+    assert (sent, refusal.status, refusal) == ([], 400, actual)

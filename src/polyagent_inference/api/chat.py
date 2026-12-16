@@ -168,6 +168,14 @@ class ChatService:
         self._resolver = RequestResolver(plan, engine)
         self._images = ImageSlots(plan.image_input.in_flight if plan.image_input else 0)
 
+    def preview(self, body: object) -> Reply:
+        """Resolve a single chat request without acquiring capacity or contacting the engine."""
+        try:
+            prepared = self._prepare(body)
+        except RequestRejected as rejected:
+            return rejection_reply(rejected)
+        return Reply(OK_STATUS, prepared.header(), self._decisions(prepared))
+
     def complete(self, body: object) -> Reply:
         """A non-streaming request. A request with images holds its place until the engine has answered."""
         try:
@@ -253,6 +261,9 @@ class ChatService:
         return replace(request, messages=messages), (note,)
 
     def _report(self, prepared: Prepared, outputs: ChoiceOutputs) -> dict:
+        return {**self._decisions(prepared), "checks": outputs.checks(prepared)}
+
+    def _decisions(self, prepared: Prepared) -> dict:
         resolution = prepared.resolution
         return {
             "profile": self.name(),
@@ -260,7 +271,6 @@ class ChatService:
             "applied": resolution.applied,
             "caller": [*resolution.caller, *prepared.caller_notes],
             "sampling": resolution.sampling,
-            "checks": outputs.checks(prepared),
         }
 
     def _events(self, response, prepared: Prepared, held: ExitStack) -> Iterator[bytes]:

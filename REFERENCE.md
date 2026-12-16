@@ -176,6 +176,13 @@ each profile's engine honours. The mask also binds a tool call's arguments: a
 caller whose arguments must hold Chinese or Japanese switches the guard off for
 that request with `"polyagent": {"techniques": {"script_guard": false}}`.
 
+To qualify a deployment, POST the exact Chat Completions body to `/polyagent/plan`.
+HTTP 200 gives the engine release, profile, applied techniques, caller fields and
+sampling decisions that would accompany the completion. Request validation and resolution
+errors match those of generation. Use synthetic content matching the intended
+request shape on this trusted endpoint. No capacity is reserved. Check readiness,
+actual generation, usage and stream completion separately.
+
 **Probes never send input over a declared limit.** An engine may stop for every
 caller on such input (observed on vLLM `0.1.dev26393+gf247de72b` with
 1025 `logit_bias` entries); the adapters refuse it before sending, and unit

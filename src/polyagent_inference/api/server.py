@@ -20,6 +20,7 @@ LISTEN_BACKLOG = 128
 NOT_FOUND = error_reply(404, "not_found", ["no such endpoint"])
 NO_SUCH_MODEL = error_reply(404, "model_not_found", ["no profile is served under that model name"], "model")
 MODEL_REQUIRED = error_reply(400, "invalid_request", ["model: must be a non-empty string"], "model")
+PLAN_PATH = "/polyagent/plan"
 MODELS_PATH = "/v1/models"
 OWNER = "polyagent-inference"
 INVALID_JSON = error_reply(400, "invalid_json", ["the body is not valid JSON"])
@@ -34,7 +35,7 @@ class Gateway:
     def __init__(self, services: Mapping[str, ChatService]):
         self._services = services
         self._created = int(time.time())       # the models' `created`: when this gateway began to serve them
-        self._pages = {"/health": self._health, MODELS_PATH: self._models, "/polyagent/plan": self._plans}
+        self._pages = {"/health": self._health, MODELS_PATH: self._models, PLAN_PATH: self._plans}
 
     def get(self, path: str) -> Reply:
         if path.startswith(MODELS_PATH + "/"):
@@ -43,7 +44,7 @@ class Gateway:
         return page() if page else NOT_FOUND
 
     def post(self, path: str, raw: bytes) -> Reply:
-        if path != COMPLETIONS_PATH:
+        if path not in (COMPLETIONS_PATH, PLAN_PATH):
             return NOT_FOUND
         try:
             body = json.loads(raw.decode("utf-8"))
@@ -57,6 +58,8 @@ class Gateway:
         service = self._services.get(model)
         if service is None:
             return NO_SUCH_MODEL
+        if path == PLAN_PATH:
+            return service.preview(body)
         return service.stream(body) if body.get("stream") is True else service.complete(body)
 
     def _health(self) -> Reply:
