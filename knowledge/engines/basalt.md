@@ -34,7 +34,7 @@ For single-choice text on a dedicated RTX 5090, [`qwen4-rtx5090-basalt-chat`](..
 
 Use the [image settings](../../REFERENCE.md#basalt-on-one-rtx-5090) in a separate profile. The [Qwen4-35B-A3B processor](https://github.com/jesdga95/basalt/blob/v0.7.3/include/basalt/models/qwen4exp/vision_geometry.hpp) caps the encoded image at 16,384 merged tokens (16,777,216 pixels). A smaller profile cap cannot be honoured. In the [dedicated run](../operations/measurement.md#engine-choice-and-request-guarantees), 4096×4096, 4097×4096 and 8192×8192 PNGs all added 16,386 prompt tokens including markers. The gateway refused two images together, returned 429 for a second image request during processing and accepted one after completion.
 
-Keep latency-sensitive text off this profile during large images. The engine reported 28 slots at startup, but four short text requests alongside one 4096×4096 frame took about 4.9 s each. The image request took 5.2 s. The text-only measurements below do not predict mixed latency.
+Keep latency-sensitive text off this profile during large images. With 28 slots, four short requests sent 250 ms after one 4096×4096 frame took 4.17–4.82 s to the first text or reasoning token, exceeding the 1 s target. The same requests took 24–56 ms alone. Bypassing the gateway reproduced the delay. Basalt reported 4.39 s of media processing in each run, outside its per-slot first-token figures. Measure from the client.
 
 ## Results
 

@@ -82,7 +82,8 @@ For an empty parameter object, a simple prompt produced structured `{}` calls on
 ## Verifying tool outcomes
 
 - When only one current observation is valid, the caller can restrict its reference to a single string `enum`. In the [nine-tool comparison](../operations/measurement.md#engine-choice-and-request-guarantees), Basalt v0.7.3 put a field name in the unrestricted reference. Magnitude 0.3.33 once copied a stale reference requested by the prompt. The restricted calls used the current ID even when the prompt asked for another one. Check the original observation, target, action and approval again before execution. A forced ID cannot resolve a conflict with the requested target.
-- When the task requires an exact copy, compare the final text with the specified value from the approved result. Report a mismatch or missing evidence separately from stream completion. In the [MCP run](../operations/measurement.md#engine-choice-and-request-guarantees), Magnitude 0.3.33 omitted a prefix despite a successful lookup and a complete `none` stream. Direct native requests also added prose at temperature zero.
+- When the task requires an exact copy, compare the final text with the specified value from the approved result. Report a mismatch or missing evidence separately from stream completion. In the [MCP run](../operations/measurement.md#engine-choice-and-request-guarantees), Magnitude 0.3.33 omitted a prefix despite a successful lookup and a complete `none` stream.
+- Check [reasoning settings](../techniques/reasoning-policy.md) before blaming the letter guard for a copy error. With reasoning off, all three engines added text or formatting to all three replayed labels, with or without the guard. With reasoning active, each copied all three exactly. Magnitude needed the guard off for this control. These samples give no guarantee for other answers. Do not drop a requested guard to improve a copy.
 
 ## Log-probabilities and choices per engine
 

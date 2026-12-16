@@ -1,12 +1,12 @@
 # reasoning_policy
 
-`reasoning_policy` sets the reasoning effort, a reasoning token budget, or both, as defaults a caller can override. On Qwen4 a budget is what makes reasoning usable for short answers: without one many answers never finish, and with 256 tokens every answer finished and multiple-choice accuracy was well above reasoning off. The bundled Qwen4 profiles use a budget of 256.
+`reasoning_policy` sets defaults a caller can override. The bundled vLLM and [Basalt v0.7.3](../engines/basalt.md) profiles set a 256-token budget. [Magnitude 0.3.33](../engines/magnitude.md#startup-and-request-boundaries) sets `reasoning_effort` to `none` because its grammar can suppress reasoning. Keep the guard on for guarded serial calls. Switching it off changes the request's guarantees.
 
-## Premises
+## vLLM budget choice
 
 - vLLM `0.35.0rc1.dev499+gf07ca0633`: the budget becomes `thinking_token_budget` (D13); effort becomes `reasoning_effort`, and the Qwen4 parser turns thinking off for `none` (D5).
 - How a caller's `reasoning_effort` combines with the policy: ARCHITECTURE.md section 10.
-- Qwen4 profiles: `{"budget": 256}`, policy `default`. KMMLU, 500 questions, temperature 0 unless stated.
+- Dedicated Qwen4 text profile. KMMLU, 500 questions, temperature 0 unless stated.
 
 ## Options
 
@@ -18,7 +18,7 @@
 | Budget 512 | tried, not adopted | higher, within noise, and slower (results) |
 | Budget 1024 | tried, not adopted | D13 (round 4); not compared with 256 in a paired run |
 | Reasoning without a budget | tried, not adopted | answers left unfinished at the length limit (D13) |
-| Reasoning off (`effort` `none`) as the default | tried, not adopted | significantly lower accuracy (results); a caller can still ask for it |
+| Reasoning off (`effort` `none`) as the vLLM default | tried, not adopted | significantly lower accuracy (results) |
 
 ## Results
 
