@@ -7,7 +7,7 @@ Choose a profile for one RTX 5090. Each profile selects a checkpoint and an engi
 - [Choose the checkpoint](models/qwen4-35b-a3b.md) and compare [dedicated text workloads](engines/magnitude.md#matched-dedicated-text-workloads).
 - Check the release limits for [vLLM](engines/vllm.md), [Basalt](engines/basalt.md) or [Magnitude](engines/magnitude.md).
 - Size [text concurrency and memory](operations/memory-and-concurrency.md) and check [Basalt after long batches](engines/basalt.md#short-requests-after-a-long-batch).
-- For images, check [vLLM admission](operations/vision-profile.md), [Basalt latency](engines/basalt.md#image-input) or the [Magnitude projector](engines/magnitude.md#image-input).
+- For images, choose a vision profile and check [vLLM admission](operations/vision-profile.md), [Basalt latency](engines/basalt.md#image-input) or the [Magnitude projector](engines/magnitude.md#image-input).
 - Check [storage and launch conditions](operations/launch.md) before running the [service commands](../REFERENCE.md#service-commands).
 
 ## Requests

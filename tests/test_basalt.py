@@ -20,6 +20,7 @@ from polyagent_inference.models.spec import load_model
 from polyagent_inference.profiles.schema import TechniqueEntry, load_profile
 
 PROFILE = load_profile("qwen4-rtx5090-basalt-chat")
+VISION = load_profile("qwen4-rtx5090-basalt-vision-chat")
 MODEL = load_model(PROFILE.model)
 PACK = MODEL.artifact(PROFILE.checkpoint)
 REQUEST = {"model": PROFILE.name, "messages": [{"role": "user", "content": "hi"}]}
@@ -53,8 +54,8 @@ def flags(plan):
 
 
 def image_plan(setup, **overrides):
-    images = {"per_prompt": 1, "max_pixels": 16777216, "in_flight": 1, **overrides}
-    profile = replace(PROFILE, serving={**PROFILE.serving, "images": images})
+    images = {**VISION.serving["images"], **overrides}
+    profile = replace(VISION, serving={**VISION.serving, "images": images})
     return replace(setup, profile=profile).plan()
 
 
@@ -77,13 +78,13 @@ def image_message():
 
 
 def test_image_part_reaches_the_engine_unchanged(image_service):
-    request = {**REQUEST, "messages": [image_message()]}
+    request = {"model": VISION.name, "messages": [image_message()]}
     assert image_service._prepare(request).engine_body["messages"] == [image_message()]
 
 
 def test_gateway_checks_image_count_across_messages(image_service):
     with pytest.raises(RequestRejected, match="at most 1"):
-        image_service._prepare({**REQUEST, "messages": [image_message(), image_message()]})
+        image_service._prepare({"model": VISION.name, "messages": [image_message(), image_message()]})
 
 
 def test_image_launch_refuses_a_different_processor_cap(setup):

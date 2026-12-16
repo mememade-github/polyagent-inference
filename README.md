@@ -17,17 +17,17 @@ passes tool calls through where the engine release declares them for the
 model, and reports what it applied; `measure` and `evaluate` measure speed and
 multiple-choice accuracy against the gateway or an engine.
 
-The service bundles six Qwen4-35B-A3B profiles on one RTX 5090.
+The service bundles eight Qwen4-35B-A3B profiles on one RTX 5090.
 Four run vLLM. One shares the card
 with other services. The dedicated profiles serve text, text with MTP
-speculative decoding, or text and images. The [Basalt v0.7.3 text profile](REFERENCE.md#basalt-on-one-rtx-5090)
-uses DFlash 2 and an optional answer grammar with a separate Qwen4 pack on a
+speculative decoding, or text and images. The [Basalt v0.7.3 text and vision profiles](REFERENCE.md#basalt-on-one-rtx-5090)
+use DFlash 2 and an optional answer grammar with a separate Qwen4 pack on a
 dedicated RTX 5090. For [single strict calls with the guard](knowledge/api/chat-completions.md#guarded-serial-calls),
 use auto choice and disable parallel calls.
 For [strict tool arguments](knowledge/api/chat-completions.md#strict-function-arguments),
 check the profile's `strict_tool_choice` and `parallel_tool_calls` limits together.
-The [Magnitude text profile](REFERENCE.md#magnitude-on-one-rtx-5090)
-runs the authenticated native inference server on a dedicated card with
+The [Magnitude text and vision profiles](REFERENCE.md#magnitude-on-one-rtx-5090)
+run the authenticated native inference server on a dedicated card with
 a split NVFP4 GGUF. See [engine selection](knowledge/engines/magnitude.md)
 for the request limits and measured workloads.
 The design is in [ARCHITECTURE.md](ARCHITECTURE.md);

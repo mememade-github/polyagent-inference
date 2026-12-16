@@ -235,16 +235,16 @@ pai fetch "$profile" &&
   pai serve "$profile" --engine-url "$engine_url" --via-network NET --helper-image python:3.12-slim --port 8100
 ```
 
-In another shell with the same `pai` function, run the sweep twice. Check
+In another shell, set `profile` to the same name, define `pai` and run the sweep twice. Check
 both warm-up and steady-state results. The [latency objective](knowledge/operations/measurement.md)
 applies to the bundled short prompts after warm-up. Long inputs can queue
 for tens of seconds and slow the next short requests. Warm up again
 after a batch of long generations. Limit clients to 28 concurrent requests.
 The engine queues excess requests.
-Stop the gateway before `pai down qwen4-rtx5090-basalt-chat`.
+Stop the gateway before `pai down "$profile"`.
 
 ```bash
-pai measure qwen4-rtx5090-basalt-chat --url http://polyagent-inference-helper-serve:8100 \
+pai measure "$profile" --url http://polyagent-inference-helper-serve:8100 \
   --via-network NET --helper-image python:3.12-slim --concurrency 1,16,24,28 \
   --requests 192 --max-tokens 512 --slo-ttft-p99 1 --slo-tpot-p99 0.05
 ```
@@ -263,11 +263,10 @@ and its new name in `ENGINE`. Remove `speculative_decoding` to disable
 drafting or change its parameters to `{"method":"mtp","tokens":1}`.
 Removing `script_guard` from the profile closes raw GBNF at launch.
 
-For [image input](knowledge/engines/basalt.md#image-input) on Qwen4-35B-A3B,
-add `"images": {"per_prompt": 1, "max_pixels": 16777216, "in_flight": 1}`
-inside `serving` in a separate copy. Use that file for all commands and
-its `name` for chat requests. Omit `image_url.detail`. Check the colour,
-pixel and slot probes before use.
+For [image input](knowledge/engines/basalt.md#image-input), select
+[`qwen4-rtx5090-basalt-vision-chat`](src/polyagent_inference/profiles/examples/qwen4-rtx5090-basalt-vision-chat.json)
+for all commands, the engine hostname and the chat model. Omit `image_url.detail`.
+Check the colour, pixel and slot probes before use.
 
 ### Magnitude on one RTX 5090
 
@@ -278,11 +277,10 @@ both shards (43.9 GB combined), twice that for a separate models volume.
 ICN must discover exactly one model. The container checks all selected
 digests at each start and keeps its writable state in tmpfs.
 
-For [image input](knowledge/engines/magnitude.md#image-input), save a copy
-of the profile under a new name and set `name` accordingly. Add
-`"images": {"per_prompt": 1, "max_pixels": 4194304, "in_flight": 1}`
-inside `serving`. Use the copy's path for every command, including `fetch`,
-and its name for the engine host and chat requests. Allow another 903 MB
+For [image input](knowledge/engines/magnitude.md#image-input), select
+[`qwen4-rtx5090-magnitude-vision-chat`](src/polyagent_inference/profiles/examples/qwen4-rtx5090-magnitude-vision-chat.json)
+as `profile` in the example below, including for `fetch`. Send the same
+name as the chat model. Allow another 903 MB
 for the BF16 projector. Omit `image_url.detail`. Check the colour and pixel
 probes before use.
 

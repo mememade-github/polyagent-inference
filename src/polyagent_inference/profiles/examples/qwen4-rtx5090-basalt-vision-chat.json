@@ -1,0 +1,23 @@
+{
+  "name": "qwen4-rtx5090-basalt-vision-chat",
+  "model": "qwen4-35b-a3b",
+  "checkpoint": "basalt-nvfp4",
+  "engine": {
+    "name": "basalt",
+    "release": "0.7.3",
+    "image": "polyagent-inference-basalt:0.7.3-r1"
+  },
+  "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64, "gpu_total_gb": 31.8, "gpu_memory_gb": 28.8},
+  "serving": {
+    "context_tokens": 32768,
+    "parallel": 28,
+    "images": {"per_prompt": 1, "max_pixels": 16777216, "in_flight": 1}
+  },
+  "techniques": [
+    {"use": "kv_cache_precision", "params": {"dtype": "nvfp4"}},
+    {"use": "speculative_decoding", "params": {"method": "dflash2", "tokens": 7}},
+    {"use": "script_guard", "params": {"allow": ["hangul", "latin", "greek"], "phase": "answer"}, "policy": "optional"},
+    {"use": "sampling_preset", "params": {"task": "chat"}},
+    {"use": "reasoning_policy", "params": {"budget": 256}, "policy": "default"}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "qwen4-rtx5090-magnitude-vision-chat",
+  "model": "qwen4-35b-a3b",
+  "checkpoint": "magnitude-nvfp4",
+  "engine": {
+    "name": "magnitude",
+    "release": "0.3.33",
+    "image": "magnitudedev/magnitude@sha256:86a24164d027c624c7094893b8adc6dbcd197f1dfe394b14b3b4b827152dc9a7"
+  },
+  "hardware": {"gpus": 1, "cpus": 8, "memory_gb": 64},
+  "serving": {
+    "context_tokens": 32768,
+    "parallel": 1,
+    "images": {"per_prompt": 1, "max_pixels": 4194304, "in_flight": 1}
+  },
+  "techniques": [
+    {"use": "script_guard", "params": {"allow": ["hangul", "latin", "greek"], "phase": "all"}, "policy": "optional"},
+    {"use": "sampling_preset", "params": {"task": "chat"}},
+    {"use": "reasoning_policy", "params": {"effort": "none"}, "policy": "default"}
+  ]
+}

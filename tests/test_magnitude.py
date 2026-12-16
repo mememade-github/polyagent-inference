@@ -16,6 +16,7 @@ from polyagent_inference.engines.probe import SCHEMA_FORMAT
 from polyagent_inference.engines.tool_probes import WEATHER
 from polyagent_inference.http import destination, open_stream, request_json
 from polyagent_inference.launch import docker
+from polyagent_inference.profiles.schema import load_profile
 
 PROFILE = "qwen4-rtx5090-magnitude-chat"
 BODY = {"model": PROFILE, "messages": [{"role": "user", "content": "안녕하세요"}]}
@@ -108,10 +109,8 @@ def test_another_split_gguf_cannot_use_the_fixed_local_model_id(setup):
         replace(setup, model=model, profile=replace(setup.profile, checkpoint=other.id)).plan()
 
 
-def vision_setup(setup, cap=4194304):
-    images = {"max_pixels": cap, "per_prompt": 1, "in_flight": 1}
-    serving = {**setup.profile.serving, "images": images}
-    return replace(setup, profile=replace(setup.profile, serving=serving))
+def vision_setup(setup):
+    return replace(setup, profile=load_profile("qwen4-rtx5090-magnitude-vision-chat"))
 
 
 def test_vision_checks_the_projector_digest_at_start(setup):
@@ -148,8 +147,10 @@ def test_vision_needs_the_projector_pin(setup):
 
 
 def test_vision_cannot_change_the_processor_cap(setup):
+    profile = vision_setup(setup).profile
+    images = {**profile.serving["images"], "max_pixels": 16777216}
     with pytest.raises(Rejected, match="max_pixels"):
-        vision_setup(setup, 16777216).plan()
+        replace(setup, profile=replace(profile, serving={**profile.serving, "images": images})).plan()
 
 
 def test_only_a_single_choice_and_supported_request_controls_reach_icn(setup):
