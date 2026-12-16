@@ -13,7 +13,7 @@ Choose a profile for one RTX 5090. Each profile selects a checkpoint and an engi
 ## Requests
 
 Check [chat fields](api/chat-completions.md), [native tool choices](api/chat-completions.md#tool-choices-honoured), [guarded serial calls](api/chat-completions.md#guarded-serial-calls) and [strict arguments](api/chat-completions.md#strict-function-arguments).
-Verify [the approved action and final answer](api/chat-completions.md#verifying-tool-outcomes).
+Verify [the approved action](api/chat-completions.md#verifying-tool-outcomes) and check [exact copies](api/chat-completions.md#exact-copies) against the authorized result.
 
 ## Techniques
 
