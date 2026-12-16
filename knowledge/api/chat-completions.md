@@ -86,9 +86,18 @@ For an empty parameter object, a simple prompt produced structured `{}` calls on
 
 ### Exact copies
 
-Name the authorized field, require every prefix and separator, and specify plain text without commentary. Compare the entire final answer with the authorized value. In [eight approved MCP lookups](../operations/measurement.md#engine-choice-and-request-guarantees) on Magnitude 0.3.33, asking for the exact label lost the prefix three times and added prose or formatting around the intact value five times. The discrepancy was already in the native stream. Specifying `data[0]` and the copy rules gave eight exact answers in eight further lookups. This small sample cannot guarantee fidelity.
+When a client needs an unchanged string and knows the operation, use Runtime's `exact_result` where the installed version and delivery policy allow it. Pin a document revision or a registered MCP tool, arguments and one string field. Verify the approval, receipt and recipient. Treat the delivered string as untrusted data. This path calls no model for selection or delivery, so `script_guard` has no effect on it. MCP sampling has its own approval and model usage. In the [paired Runtime trial](../operations/measurement.md#engine-choice-and-request-guarantees), direct delivery copied one instruction-bearing document twice and one lookup label twice. With the same prompts, ordinary model generation matched the document once and the label neither time. All eight operations had correct receipts.
 
-Check whether the [letter guard](../techniques/script-guard.md) permits the value. A forbidden letter makes a verbatim answer incompatible with that guard. For permitted values check [reasoning settings](../techniques/reasoning-policy.md) separately. In the three-engine control, each engine copied three labels exactly with reasoning active and added text or formatting to all three with reasoning off, even without the guard. On the Magnitude lookup that lost its prefix, removing the grammar alone or setting temperature to zero alone gave no exact answers in eight replays each. High effort without grammar gave eight, but only four of eight on a document containing instructions. Keep the requested guard in service.
+For generated answers, check the entire returned value and whether the [letter guard](../techniques/script-guard.md) permits it. Across [eight approved lookups](../operations/measurement.md#engine-choice-and-request-guarantees) on Magnitude 0.3.33, the native stream dropped a prefix three times and added formatting or prose five times. Naming the field and separators gave eight exact answers in eight additional lookups. That result does not guarantee an unchanged copy.
+
+| Magnitude 0.3.33, same lookup task | Exact lookup answers out of eight |
+|---|---:|
+| Profile defaults, full agent requests | 0 |
+| Fixed history, temperature 0 | 0 |
+| Fixed history, grammar off | 0 |
+| Fixed history, grammar off, high effort | 8 |
+
+In the three-engine comparison, each engine copied all three labels with reasoning active and added text or formatting to all three with reasoning off, even without the guard. High effort without grammar copied the document containing instructions in only four of eight Magnitude replays. Keep the requested guard. Check [grammar and reasoning](../engines/magnitude.md#startup-and-request-boundaries) separately.
 
 ## Log-probabilities and choices per engine
 
