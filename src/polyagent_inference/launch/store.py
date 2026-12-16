@@ -53,7 +53,7 @@ class Store:
         folder = self.checkpoint_folder(artifact)
         if artifact.file:
             for name, checksum in artifact.named_files().items():
-                url = self.hub.file_url(artifact.repo, artifact.revision, name)
+                url = self.hub.file_url(artifact.repo, artifact.revision, artifact.repository_path(name))
                 self.hub.fetch(url, folder / name, Digest.sha256(checksum) if checksum else None, report)
             return self.checkpoint_path(artifact)
         for remote in self.listing(artifact, report).files:

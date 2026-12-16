@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from ...techniques.quality.script_guard import gbnf_outside, guarded_letters
+from ..image_probes import ImageProbes
 from ..probe import (CHAT_PATH, SPLIT_LETTERS_PROMPT, ProbeResult, ProbeTarget, get_json, guarded, post_json,
                      split_letters_result)
 from ..tool_probes import probe_serial, ToolProbes
@@ -81,6 +82,10 @@ def serial_grammar(target: ProbeTarget) -> ProbeResult:
     return probe_serial(target, release.MODEL, "response_format")
 
 
+IMAGES = ImageProbes(release.MODEL, {"reasoning_effort": "none"})
+IMAGE_PROBES = {check.__name__: guarded(check.__name__, check) for check in (
+    IMAGES.image_colours, IMAGES.image_pixel_cap,
+)}
 TOOLS = ToolProbes(release.MODEL)
 PROBES = {check.__name__: guarded(check.__name__, check) for check in (
     identify, capacity, reasoning, constraint_script_grammar, grammar_reasoning, json_object,

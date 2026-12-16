@@ -155,7 +155,7 @@ def _params_of(technique_class: type, raw: dict):
 # Step 2. Checkpoint.
 
 def choose_checkpoint(run: Run) -> None:
-    run.checkpoint = run.model.artifact(run.profile.checkpoint)
+    run.checkpoint = run.model.artifact(run.profile.checkpoint, images=run.profile.image_input() is not None)
     if run.checkpoint is None:
         run.reasons.append(f"checkpoint {run.profile.checkpoint!r} is not a variant of {run.model.name}")
         return

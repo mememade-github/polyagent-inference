@@ -108,6 +108,50 @@ def test_another_split_gguf_cannot_use_the_fixed_local_model_id(setup):
         replace(setup, model=model, profile=replace(setup.profile, checkpoint=other.id)).plan()
 
 
+def vision_setup(setup, cap=4194304):
+    images = {"max_pixels": cap, "per_prompt": 1, "in_flight": 1}
+    serving = {**setup.profile.serving, "images": images}
+    return replace(setup, profile=replace(setup.profile, serving=serving))
+
+
+def test_vision_checks_the_projector_digest_at_start(setup):
+    vision = vision_setup(setup)
+    path = "NVFP4/mmproj-BF16.gguf"
+    digest = vision.checkpoint().named_files()[path]
+    assert f"{digest}  /models/{vision.checkpoint().folder()}/{path}" in vision.plan().launch.arguments[3]
+
+
+def test_text_volume_marker_cannot_satisfy_vision(setup):
+    assert docker.checkpoint_marker(setup.checkpoint()) != docker.checkpoint_marker(vision_setup(setup).checkpoint())
+
+
+@pytest.mark.parametrize("images", [False, True])
+def test_discovery_sees_only_selected_files(setup, images):
+    selected = vision_setup(setup) if images else setup
+    artifact = selected.checkpoint()
+    assert [mount.folder for mount in selected.plan().launch.mounts] == [
+        f"{artifact.folder()}/{name}" for name in artifact.named_files()
+    ]
+
+
+def test_cached_projector_cannot_be_mounted_for_text(setup):
+    mounts = setup.plan().launch.mounts
+    assert [mount.folder for mount in mounts] == [
+        f"Qwen4-35B-A3B-GGUF/NVFP4/Qwen4-35B-A3B-NVFP4-0000{index}-of-00002.gguf" for index in (1, 2)
+    ]
+
+
+def test_vision_needs_the_projector_pin(setup):
+    without = replace(setup.model, artifacts=(setup.checkpoint(),))
+    with pytest.raises(Rejected, match="projector"):
+        vision_setup(replace(setup, model=without)).plan()
+
+
+def test_vision_cannot_change_the_processor_cap(setup):
+    with pytest.raises(Rejected, match="max_pixels"):
+        vision_setup(setup, 16777216).plan()
+
+
 def test_only_a_single_choice_and_supported_request_controls_reach_icn(setup):
     service = ChatService(setup.plan(), setup.engine, "http://engine")
     request = service._prepare({**BODY, **WITHOUT_GUARD, "reasoning_effort": "high", "temperature": 0}).engine_body

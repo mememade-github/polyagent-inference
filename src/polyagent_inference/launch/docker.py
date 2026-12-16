@@ -52,6 +52,8 @@ def checkpoint_marker(artifact: ModelArtifact) -> str:
         identity.update(file=artifact.file, sha256=artifact.sha256)
     if artifact.companions:
         identity["companions"] = artifact.companions
+    if artifact.projector:
+        identity["projector"] = artifact.projector
     return json.dumps(identity, sort_keys=True)
 
 
@@ -181,20 +183,25 @@ class Placement:
         return binders.get(mount.source, _path_argument)(mount)
 
     def _subpath(self, mount: Mount) -> bool:
-        """A nested model directory is a selected file set. Do not expose other quantizations to discovery."""
-        return mount.source == MODELS_SOURCE and is_volume(self.models) and "/" in mount.folder
+        """Mount selected files individually. Short bind syntax creates a directory for a missing shard."""
+        return mount.source == MODELS_SOURCE and "/" in mount.folder
 
     def mount_options(self, mount: Mount) -> tuple[str, str]:
         flag = "--mount" if self._subpath(mount) else "-v"
         return flag, self.volume_argument(mount)
 
     def compose_mount(self, mount: Mount) -> str | dict:
+        if self._subpath(mount) and not is_volume(self.models):
+            return {"type": "bind", "source": f"{self.models}/{mount.folder}", "target": f"{mount.target}/{mount.folder}",
+                    "read_only": True, "bind": {"create_host_path": False}}
         if self._subpath(mount):
             return {"type": "volume", "source": self.models, "target": f"{mount.target}/{mount.folder}",
                     "read_only": True, "volume": {"subpath": mount.folder}}
         return self.volume_argument(mount)
 
     def _models_argument(self, mount: Mount) -> str:
+        if self._subpath(mount) and not is_volume(self.models):
+            return f"type=bind,source={self.models}/{mount.folder},target={mount.target}/{mount.folder},readonly"
         if self._subpath(mount):
             return (f"type=volume,source={self.models},target={mount.target}/{mount.folder},"
                     f"volume-subpath={mount.folder},readonly")

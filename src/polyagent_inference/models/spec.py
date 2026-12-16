@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Mapping
@@ -31,10 +31,21 @@ class ModelArtifact:
     sha256: str | None = None
     footprint_gb: float | None = None   # memory the weights need; None until measured
     companions: Mapping[str, str] = field(default_factory=dict)  # other shards beside file, by repository path
+    projector: Mapping[str, str] = field(default_factory=dict)  # optional vision file at the repository root
 
     def named_files(self) -> dict[str, str | None]:
-        """The primary file first, followed by its companions. Empty for a whole repository."""
-        return {self.file: self.sha256, **self.companions} if self.file else {}
+        """Local paths. A split model discovers its projector beside its primary shard."""
+        if not self.file:
+            return {}
+        parent = PurePosixPath(self.file).parent
+        vision = {str(parent / name): digest for name, digest in self.projector.items()}
+        return {self.file: self.sha256, **self.companions, **vision}
+
+    def repository_path(self, name: str) -> str:
+        filename = PurePosixPath(name).name
+        if filename in self.projector:
+            return filename
+        return name
 
     def folder(self) -> str:
         """The checkpoint's folder in a models directory: the repository name without its organisation."""
@@ -57,8 +68,11 @@ class ModelSpec:
     sampling: Mapping[str, Mapping[str, object]]   # presets the publisher recommends, by task
     inputs: frozenset[str] = TEXT_ONLY             # what the checkpoint takes besides text: "image"
 
-    def artifact(self, artifact_id: str) -> ModelArtifact | None:
-        return next((artifact for artifact in self.artifacts if artifact.id == artifact_id), None)
+    def artifact(self, artifact_id: str, *, images: bool = False) -> ModelArtifact | None:
+        selected = next((artifact for artifact in self.artifacts if artifact.id == artifact_id), None)
+        if selected and selected.projector and not images:
+            return replace(selected, projector={})
+        return selected
 
 
 def model_from_dict(data: Mapping[str, object]) -> ModelSpec:
@@ -80,13 +94,26 @@ def _checked(artifact: ModelArtifact) -> ModelArtifact:
     parts = artifact.repo.split("/")
     if len(parts) != 2 or not all(REPOSITORY_PART.fullmatch(part) and part not in (".", "..") for part in parts):
         raise ValueError(f"repository {artifact.repo!r} is not of the form owner/name")
-    if artifact.file and not is_inside_repository(artifact.file):
+    if artifact.file != "" and not is_inside_repository(artifact.file):
         raise ValueError(f"file {artifact.file!r} is not a path inside repository {artifact.repo}")
     if not isinstance(artifact.companions, dict):
         raise ValueError("companions must map shard paths to SHA-256 digests")
+    if not isinstance(artifact.projector, dict):
+        raise ValueError("projector must map a filename to its SHA-256 digest")
+    if artifact.projector:
+        _check_projector(artifact)
     if artifact.companions:
         _check_shards(artifact)
     return artifact
+
+
+def _check_projector(artifact: ModelArtifact) -> None:
+    if not artifact.companions or len(artifact.projector) != 1:
+        raise ValueError("a split checkpoint takes one projector")
+    name, digest = next(iter(artifact.projector.items()))
+    _check_shard(PurePosixPath("."), name, digest)
+    if name in {PurePosixPath(path).name for path in (artifact.file, *artifact.companions)}:
+        raise ValueError("the projector must differ from every shard")
 
 
 def _check_shards(artifact: ModelArtifact) -> None:

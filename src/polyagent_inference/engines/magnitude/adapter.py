@@ -1,4 +1,4 @@
-"""Single-card text profile using the ICN binary and a read-only split GGUF."""
+"""Single-card ICN server with a read-only split GGUF and an optional vision projector."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,7 @@ from typing import Mapping, Sequence
 from ...core.engine import (Capability, ChatRequest, Engine, LaunchPatch, LaunchSpec, Lowering, Mount,
                             Wanted, merged_mounts, merged_settings)
 from ...core.plan import RequestRejected
-from ...core.primitives import Capacity, Constraint, Reasoning, Sampling, ToolCalls, Weights
+from ...core.primitives import Capacity, Constraint, ImageInput, Reasoning, Sampling, ToolCalls, Weights
 from ...http import destination, request_json
 from ..common import (HEALTH_PATH, IDENTIFY_TIMEOUT_SECONDS, add_fields, chat_body, check_limits, constraint_problem,
                       effort_lowering, fields_problem, formats_problem, reasoning_problem, request_lowering,
@@ -39,10 +39,20 @@ def _weights_problem(limits, model, primitive: Weights) -> str | None:
     artifact = model.artifact(limits["checkpoint"])
     if not artifact or not artifact.companions:
         return "the pinned split GGUF is required"
-    if (primitive.folder != artifact.folder() or primitive.file != artifact.file
-            or primitive.shards != tuple(artifact.named_files().items())):
+    vision = model.artifact(limits["checkpoint"], images=True)
+    allowed = (tuple(artifact.named_files().items()), tuple(vision.named_files().items()))
+    if primitive.folder != artifact.folder() or primitive.file != artifact.file or primitive.shards not in allowed:
         return f"the local model ID requires checkpoint {artifact.id}"
     return formats_problem(limits, primitive)
+
+
+def _image_problem(limits, wanted: Wanted) -> str | None:
+    artifact = wanted.model.artifact(limits["checkpoint"], images=True)
+    if not artifact or not artifact.projector:
+        return "image input requires a pinned projector"
+    if wanted.primitive.max_pixels != limits["max_pixels"]:
+        return f"the processor fixes max_pixels at {limits['max_pixels']}"
+    return None
 
 
 def _capacity_problem(limits, primitive: Capacity) -> str | None:
@@ -55,8 +65,9 @@ def _weights(capability: Capability, primitive: Weights) -> Lowering:
     folder = PurePosixPath(primitive.folder)
     directory = str((folder / primitive.file).parent)
     manifest = "\n".join(f"{digest}  {MODELS}/{folder / name}" for name, digest in primitive.shards)
-    mount = Mount("models", MODELS, directory)
-    return Lowering(capability, LaunchPatch({"root": f"{MODELS}/{directory}", "manifest": manifest}, (mount,)))
+    # ICN automatically attaches a projector beside the shards. Expose only the selected files.
+    mounts = tuple(Mount("models", MODELS, str(folder / name)) for name, _ in primitive.shards)
+    return Lowering(capability, LaunchPatch({"root": f"{MODELS}/{directory}", "manifest": manifest}, mounts))
 
 
 def _capacity(capability: Capability, primitive: Capacity) -> Lowering:
@@ -124,11 +135,16 @@ class Magnitude(Engine):
         return False
 
     def limit_problem(self, capability: Capability, wanted: Wanted) -> str | None:
+        if isinstance(wanted.primitive, ImageInput):
+            return _image_problem(capability.limits, wanted)
         if isinstance(wanted.primitive, Weights):
             return _weights_problem(capability.limits, wanted.model, wanted.primitive)
         return check_limits(LIMIT_CHECKS, capability, wanted.primitive)
 
     def lower(self, capability: Capability, wanted: Wanted) -> Lowering:
+        if isinstance(wanted.primitive, ImageInput):
+            # The selected weights already supply the projector. ICN discovers it without a flag.
+            return Lowering(capability)
         return LOWERINGS[type(wanted.primitive)](capability, wanted.primitive)
 
     def launch_spec(self, model, container_name, lowerings: Sequence[Lowering],

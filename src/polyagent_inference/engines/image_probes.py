@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from ..http import OK_STATUS, request_json
+from ..http import destination, OK_STATUS, request_json
 from ..png import image_part, png_data_url
 from .probe import CHAT_PATH, PROBE_TIMEOUT_SECONDS, ProbeError, ProbeResult, ProbeTarget, refused_for, shown
 
@@ -64,7 +64,8 @@ class ImageProbes:
         content = [*map(image_part, urls), {"type": "text", "text": COLOUR_PROMPT}]
         body = {"messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": ANSWER_TOKENS,
                 **({"model": self.model} if self.model else {}), **self.extra}
-        return request_json("POST", target.base_url + CHAT_PATH, body, timeout=PROBE_TIMEOUT_SECONDS)
+        url = destination(target.base_url + CHAT_PATH, target.bearer_env)
+        return request_json("POST", url, body, timeout=PROBE_TIMEOUT_SECONDS)
 
     def _answer(self, target: ProbeTarget, urls: list[str]) -> dict:
         status, answer = self._ask(target, urls)

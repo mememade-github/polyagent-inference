@@ -19,7 +19,10 @@ PROBES: Mapping[str, Probes] = {
     "magnitude": magnitude_probes.PROBES,
     "vllm": vllm_probes.PROBES}
 # The probes of an engine that declares image input, for a launch that opens it and for a text-only launch.
-IMAGE_PROBES: Mapping[str, Probes] = {"basalt": basalt_probes.IMAGE_PROBES, "vllm": vllm_probes.IMAGE_PROBES}
+IMAGE_PROBES: Mapping[str, Probes] = {
+    "basalt": basalt_probes.IMAGE_PROBES,
+    "magnitude": magnitude_probes.IMAGE_PROBES,
+    "vllm": vllm_probes.IMAGE_PROBES}
 TEXT_ONLY_PROBES: Mapping[str, Probes] = {"vllm": vllm_probes.TEXT_ONLY_PROBES}
 
 

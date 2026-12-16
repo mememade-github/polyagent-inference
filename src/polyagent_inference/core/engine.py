@@ -81,7 +81,7 @@ class Mount:
 
     source: str        # "models", "plugins", or an absolute path
     target: str
-    folder: str = ""   # for "models": the checkpoint folder inside the models source
+    folder: str = ""   # for "models": the checkpoint directory or file inside the models source
 
 
 # A launch setting whose name starts with this prefix is an environment variable of the engine process.
@@ -285,5 +285,5 @@ def merged_settings(lowerings: Sequence[Lowering]) -> dict[str, object]:
 
 
 def merged_mounts(lowerings: Sequence[Lowering]) -> tuple[Mount, ...]:
-    by_target = {mount.target: mount for lowering in lowerings for mount in lowering.launch.additions}
+    by_target = {(mount.target, mount.folder): mount for lowering in lowerings for mount in lowering.launch.additions}
     return tuple(by_target.values())

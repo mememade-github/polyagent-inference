@@ -54,7 +54,7 @@ class Setup:
     store: Store
 
     def checkpoint(self) -> ModelArtifact:
-        artifact = self.model.artifact(self.profile.checkpoint)
+        artifact = self.model.artifact(self.profile.checkpoint, images=self.profile.image_input() is not None)
         if artifact is None:
             raise ValueError(f"checkpoint {self.profile.checkpoint!r} is not a variant of {self.model.name}")
         return artifact

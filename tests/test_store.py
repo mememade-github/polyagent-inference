@@ -523,3 +523,37 @@ def test_a_shard_cannot_escape_or_repeat_the_primary_file(other):
                  sha256="1" * 64, companions={other: "2" * 64})
     with pytest.raises(ValueError, match="primary file"):
         model_from_dict(dict(name="x", family="x", artifacts=[split]))
+
+
+def test_root_projector_is_fetched_beside_the_split_weights(fetching):
+    from polyagent_inference.models.spec import model_from_dict
+
+    files = {"quant/first": WEIGHTS, "quant/second": CONFIG, "projector": NOTES}
+    FakeHub.files.update(files)
+    digests = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    split = dict(id="split", format="gguf", repo=FOLDER.repo, revision=FOLDER.revision, file="quant/first",
+                 sha256=digests["quant/first"], companions={"quant/second": digests["quant/second"]},
+                 projector={"projector": digests["projector"]})
+    model = model_from_dict(dict(name="x", family="x", artifacts=[split]))
+    fetching.fetch(model.artifact("split"))
+    primary = fetching.fetch(model.artifact("split", images=True))
+    assert fetched_files(primary.parent) == {"first": WEIGHTS, "second": CONFIG, "projector": NOTES}
+
+
+@pytest.mark.parametrize("name", ["../projector", "first", "second", "tmp/part", "."])
+def test_projector_cannot_escape_or_overwrite_a_shard(name):
+    from polyagent_inference.models.spec import model_from_dict
+
+    split = dict(id="split", format="gguf", repo=FOLDER.repo, revision=FOLDER.revision, file="quant/first",
+                 sha256="1" * 64, companions={"quant/second": "2" * 64}, projector={name: "3" * 64})
+    with pytest.raises(ValueError):
+        model_from_dict(dict(name="x", family="x", artifacts=[split]))
+
+
+def test_split_projector_needs_a_primary_path():
+    from polyagent_inference.models.spec import model_from_dict
+
+    split = dict(id="split", format="gguf", repo=FOLDER.repo, revision=FOLDER.revision, file=None,
+                 companions={"quant/second": "2" * 64}, projector={"projector": "3" * 64})
+    with pytest.raises(ValueError, match="file"):
+        model_from_dict(dict(name="x", family="x", artifacts=[split]))

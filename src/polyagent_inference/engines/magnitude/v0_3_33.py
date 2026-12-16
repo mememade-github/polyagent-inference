@@ -1,6 +1,7 @@
 """Native server in the 0.3.33 image. Source paths are relative to the CLI release tag."""
 from ...core.engine import Capability, Evidence, Incompatible
-from ...core.primitives import Capacity, Constraint, Reasoning, REASONING_OFF, SAMPLING_FIELDS, Sampling, ToolCalls, Weights
+from ...core.primitives import (Capacity, Constraint, ImageInput, Reasoning, REASONING_OFF, SAMPLING_FIELDS,
+                                Sampling, ToolCalls, Weights)
 from ...core.technique import Guarantee
 from ..tool_grammar import SERIAL, native_conflict
 
@@ -19,6 +20,8 @@ CAPABILITIES = (
                Evidence.probe("identify"),
                families=frozenset({"qwen4"})),
     Capability(Capacity, "fixed context", {"context_tokens": CONTEXT, "parallel": PARALLEL}, Evidence.probe("capacity")),
+    Capability(ImageInput, "GGUF projector", {"max_pixels": 4194304, "checkpoint": "magnitude-nvfp4"},
+               Evidence.probe("image_pixel_cap"), families=frozenset({"qwen4"})),
     Capability(Sampling, "request fields", {"fields": SAMPLING_FIELDS}, CHAT),
     Capability(Reasoning, "reasoning_effort", REASONING, Evidence.probe("reasoning")),
     Capability(Constraint, "response_format.grammar", {"kinds": ("grammar",), "dialects": ("gbnf",), "phases": ("all",)},

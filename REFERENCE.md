@@ -111,7 +111,8 @@ pai evaluate PROFILE --url http://127.0.0.1:8100 --questions QUESTIONS.jsonl --o
 ```
 
 `--models` names a Docker volume or another host directory instead of
-`MODELS`; of a host directory only the checkpoint's folder is mounted. For split GGUF this is the directory containing the shards. With a
+`MODELS`. Host mounts expose the checkpoint folder or, for split GGUF,
+each selected file separately. With a
 volume, `up` fetches and copies the checkpoint in unless the volume's marker
 names the pinned one; what the marker guarantees is in ARCHITECTURE.md
 section 6. No run has yet used a token against a gated repository.
@@ -274,9 +275,16 @@ Use a dedicated card, a private Docker network `NET` and a separate Python
 helper image. The [profile](src/polyagent_inference/profiles/examples/qwen4-rtx5090-magnitude-chat.json)
 runs the native ICN server from the pinned 0.3.33 image. Allow space for
 both shards (43.9 GB combined), twice that for a separate models volume.
-Keep the NVFP4 directory dedicated to this model. ICN scans the directory
-and the adapter requires exactly one discovered model. The container
-checks both digests on each start and keeps its writable state in tmpfs.
+ICN must discover exactly one model. The container checks all selected
+digests at each start and keeps its writable state in tmpfs.
+
+For [image input](knowledge/engines/magnitude.md#image-input), save a copy
+of the profile under a new name and set `name` accordingly. Add
+`"images": {"per_prompt": 1, "max_pixels": 4194304, "in_flight": 1}`
+inside `serving`. Use the copy's path for every command, including `fetch`,
+and its name for the engine host and chat requests. Allow another 903 MB
+for the BF16 projector. Omit `image_url.detail`. Check the colour and pixel
+probes before use.
 
 Set `MAGNITUDE_ICN_AUTH_TOKEN` in the launching shell and keep it available
 for engine clients including `identify`, `probe` and `serve`. Use a different
