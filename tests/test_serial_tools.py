@@ -127,12 +127,48 @@ def test_stream_holds_fragments_and_preserves_usage(service, monkeypatch):
         None, 0, ARGS, terminal, [], service.name(), [None, None, usage, None], DONE)
 
 
+BLANK = ["", " ", "\r\n\t", "\u0085\u00a0\u2004\u3000"]
+
+
+@pytest.mark.parametrize("value, expected", [
+    *[({"answer": text}, False) for text in BLANK],
+    *[({"answer": text + "서울" + text}, True) for text in BLANK],
+    *[({"name": "search", "arguments": {"query": text}}, True) for text in BLANK],
+    ({"answer": "東京"}, False),
+])
+def test_serial_grammar_distinguishes_an_answer_from_an_argument(service, value, expected):
+    gbnf = pytest.importorskip("gbnf")
+    parameters = {**PARAMETERS, "properties": {"query": {"type": "string"}}, "required": ["query"]}
+    tool = {**TOOL, "function": {**FUNCTION, "name": "search", "parameters": parameters}}
+    request = service._prepare(body(service, tools=[tool])).engine_body
+    grammar = gbnf.GBNF(request.get("response_format", request)["grammar"])
+
+    encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    try:
+        accepted = any(isinstance(rule, gbnf.RuleEnd) for rule in grammar.add(encoded))
+    except gbnf.InputParseError:
+        accepted = False
+    assert accepted is expected
+
+
+@pytest.mark.parametrize("value", BLANK)
+def test_blank_answer_cannot_release_a_choice(service, monkeypatch, value):
+    encoded = json.dumps({"answer": value}, ensure_ascii=False)
+    result = complete(service, monkeypatch, answer(encoded))
+    only, = stream(service, monkeypatch, fragment(encoded, "stop") + DONE)
+    failure = json.loads(only[6:])
+    assert (result.status, "choices" in result.body, set(failure), failure["error"]["message"],
+            result.body["error"]["message"]) == (502, False, {"error"}, "blank serial answer", "blank serial answer")
+
+
 def test_answer_finishes_before_report_without_inventing_usage(service, monkeypatch):
-    chunks = stream(service, monkeypatch, fragment('{"answer":"서울"}', "stop", reasoning_content="ok") + DONE)
+    value = " \t서울\n"
+    encoded = json.dumps({"answer": value}, ensure_ascii=False)
+    chunks = stream(service, monkeypatch, fragment(encoded, "stop", reasoning_content="ok") + DONE)
     parsed = [json.loads(chunk[6:]) for chunk in chunks[:-1]]
     data, finish, report = parsed
     choice, = data["choices"]
-    answer = {"role": "assistant", "content": "서울", "reasoning_content": "ok"}
+    answer = {"role": "assistant", "content": value, "reasoning_content": "ok"}
     terminal = [{"index": 0, "delta": {}, "finish_reason": "stop"}]
     assert (choice["delta"], choice["finish_reason"], finish["choices"], report["choices"],
             [item.get("usage") for item in parsed], chunks[-1]) == (answer, None, terminal, [], [None] * 3, DONE)

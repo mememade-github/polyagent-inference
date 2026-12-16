@@ -328,6 +328,10 @@ base-owned file still matches the Git blob recorded in
 `devcontainer-base.lock.json`. The image's system `python3` and `pytest` are
 enough; the package has no runtime dependencies.
 
+To check the emitted serial tool grammars against an independent parser, run
+`uv run --no-project --python 3.11 --with pytest --with gbnf==0.0.32 python -m pytest -p no:cacheprovider tests/test_serial_tools.py`.
+The grammar parsing cases for both adapters skip without the optional test package.
+
 The vLLM plugin's tests use the standard library's `unittest` and need the
 logits processor interface of the vLLM release under test: set `VLLM_SOURCE`
 to the folder that holds the `vllm` package. Without it they are skipped;

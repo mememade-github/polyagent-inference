@@ -12,6 +12,12 @@ from .ops import script_count
 from .tool_results import InvalidCall, ToolResults
 
 
+def _answer(text: str) -> dict:
+    if not text.strip():
+        raise InvalidCall("blank serial answer")
+    return {"content": text}
+
+
 def _decode(text: str, resolution: Resolution) -> dict:
     try:
         value = parse_json(text)
@@ -24,8 +30,8 @@ def _decode(text: str, resolution: Resolution) -> dict:
         raise InvalidCall("serial tool response violates script_guard")
     if not isinstance(value, dict):
         raise InvalidCall("expected a serial tool response object")
-    if value.keys() == {"answer"} and isinstance(value["answer"], str) and value["answer"].strip():
-        return {"content": value["answer"]}
+    if value.keys() == {"answer"} and isinstance(value["answer"], str):
+        return _answer(value["answer"])
     if value.keys() != {"name", "arguments"} or not isinstance(value["arguments"], dict):
         raise InvalidCall("expected one answer or one call")
     function = {"name": value["name"], "arguments": json.dumps(value["arguments"], ensure_ascii=False)}

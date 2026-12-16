@@ -21,6 +21,9 @@ INSTRUCTION = (
     'Never simulate execution or invent any results. Only for a direct answer use {"answer":"..."}.'
 )
 MAX_GRAMMAR_BYTES = 65536
+# Whitespace accepted literally in JSON strings and removed by str.strip().
+# The other permitted whitespace characters use JSON escapes.
+WHITESPACE = r"\x20\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 
 
 def serial(tools: ToolCalls) -> bool:
@@ -128,11 +131,15 @@ def compile_grammar(functions: list[dict], guard: str) -> str:
         raise ValueError("serial grammar requires the character guard")
     banned = guard[len("root ::= [^"):-2]
     items = []
-    options = [_literal('{"answer":') + ' string "}"']
+    options = [_literal('{"answer":') + ' answer "}"']
     options.extend(_branch(function, items) for function in functions)
     grammar = ("root ::= " + " | ".join(options) + "\n"
+               + r'answer ::= "\"" space* nonspace char* "\""' + "\n"
                + r'string ::= "\"" char* "\""' + "\n"
-               + r'char ::= [^"\\\x00-\x1f' + banned + r'] | "\\" ["\\/bfnrt]' + "\n" + "".join(items))
+               + 'char ::= space | nonspace\n'
+               + 'space ::= [' + WHITESPACE + r'] | "\\" [fnrt]' + "\n"
+               + r'nonspace ::= [^"\\\x00-\x1f' + WHITESPACE + banned + r'] | "\\" ["\\/b]' + "\n"
+               + "".join(items))
     if len(grammar.encode()) > MAX_GRAMMAR_BYTES:
         raise ValueError("serial grammar exceeds its size limit")
     return grammar
