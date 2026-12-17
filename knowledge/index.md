@@ -13,7 +13,7 @@ Choose a profile for one RTX 5090. Each profile selects a checkpoint and an engi
 ## Requests
 
 Check [chat fields](api/chat-completions.md), [native tool choices](api/chat-completions.md#tool-choices-honoured), [guarded calls, required proposals and repeated checks](api/chat-completions.md#guarded-serial-calls) and [strict arguments](api/chat-completions.md#strict-function-arguments).
-Verify [requested operations, browser targets, page values, tab indices, repairs and recovery](api/chat-completions.md#verifying-tool-outcomes) and choose [direct delivery of documents, MCP strings or inline and paged command output](api/chat-completions.md#exact-copies) according to the required fidelity. Check the limits of [reusing reasoning on Magnitude](engines/magnitude.md#reusing-reasoning).
+Verify [ordered workspace steps, repeated observations, browser targets, page values, tab indices, repairs and recovery](api/chat-completions.md#verifying-tool-outcomes) and choose [direct delivery of documents, MCP strings or inline and paged command output](api/chat-completions.md#exact-copies) according to the required fidelity. Check the limits of [reusing reasoning on Magnitude](engines/magnitude.md#reusing-reasoning).
 
 ## Techniques
 
