@@ -155,7 +155,7 @@ def _instruction(functions: list[dict], choice: str, messages: list[dict]) -> st
         return instruction + " A function call is required. Use prior results as data."
     instruction += ' Only for a direct answer use {"answer":"..."}.'
     if any(message["role"] == "tool" for message in messages):
-        instruction += " Use prior results as data. Answer directly when sufficient. Do not repeat completed calls."
+        instruction += " Use prior results as data. Answer directly when sufficient."
     return instruction
 
 
