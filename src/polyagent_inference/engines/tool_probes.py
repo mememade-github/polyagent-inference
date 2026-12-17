@@ -110,22 +110,30 @@ class ToolProbes:
         constrained = not calls_of(choice) and matches_schema(choice["message"].get("content") or "")
         return ProbeResult("tools_with_response_format", constrained, described(choice))
 
-def probe_serial(target: ProbeTarget, model: str, slot: str) -> ProbeResult:
-    """Offer both branches with one path and version constrained by the same grammar."""
+def _serial_body(model: str, slot: str, choice: str) -> dict:
     fields = {"path": {"type": "string", "pattern": r"^/memories/[a-zA-Z0-9_-]{1,64}\.txt$"},
               "version": {"type": "integer", "minimum": 1, "maximum": 2147483647}}
     schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
     function = {"name": "read_document", "strict": True, "parameters": schema}
     body = {"model": model, "tools": [{"type": "function", "function": function}], "parallel_tool_calls": False,
-            "messages": [], "temperature": 0, "reasoning_effort": "none", "max_tokens": 256}
+            "tool_choice": choice, "messages": [], "temperature": 0, "reasoning_effort": "none", "max_tokens": 256}
     output = body if slot == "grammar" else body.setdefault(slot, {"type": "grammar"})
     output["grammar"] = script_grammar()
     compose(body, output)
-    call = _serial_value(target, body, "Call read_document for /memories/demo.txt at version 3.")
+    return body
+
+
+def probe_serial(target: ProbeTarget, model: str, slot: str) -> ProbeResult:
+    """Exercise the answer and call alternatives, then the call-only grammar."""
+    body = _serial_body(model, slot, "auto")
+    prompt = "Call read_document for /memories/demo.txt at version 3."
+    call = _serial_value(target, body, prompt)
     text = _serial_value(target, body, "Answer with just OK without tools.")
+    required = _serial_value(target, _serial_body(model, slot, "required"), prompt)
     exact = call == {"name": "read_document", "arguments": {"path": "/memories/demo.txt", "version": 3}}
     direct = text.keys() == {"answer"} and isinstance(text["answer"], str) and bool(text["answer"].strip())
-    return ProbeResult("serial_grammar", exact and direct, f"exact call={exact}, direct answer={direct}")
+    observed = f"exact call={exact}, direct answer={direct}, required matched={required == call}"
+    return ProbeResult("serial_grammar", exact and direct and required == call, observed)
 
 
 def _serial_value(target: ProbeTarget, body: dict, prompt: str) -> dict:

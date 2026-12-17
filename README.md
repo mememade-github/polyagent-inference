@@ -23,7 +23,7 @@ with other services. The dedicated profiles serve text, text with MTP
 speculative decoding, or text and images. The [Basalt v0.7.3 text and vision profiles](REFERENCE.md#basalt-on-one-rtx-5090)
 use DFlash 2 and an optional answer grammar with a separate Qwen4 pack on a
 dedicated RTX 5090. For [single strict calls with the guard](knowledge/api/chat-completions.md#guarded-serial-calls),
-use auto choice and disable parallel calls.
+disable parallel calls and choose `auto` or `required` according to whether a direct answer is allowed.
 For [strict tool arguments](knowledge/api/chat-completions.md#strict-function-arguments),
 check the profile's `strict_tool_choice` and `parallel_tool_calls` limits together.
 The [Magnitude text and vision profiles](REFERENCE.md#magnitude-on-one-rtx-5090)

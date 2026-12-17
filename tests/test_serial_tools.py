@@ -37,9 +37,9 @@ def answer(content, finish="stop", **fields):
     return {"choices": [{"index": 0, "message": message, "finish_reason": finish}]}
 
 
-def complete(service, monkeypatch, response):
+def complete(service, monkeypatch, response, **fields):
     monkeypatch.setattr(chat, "request_json", lambda *args: (200, response))
-    return service.complete(body(service))
+    return service.complete(body(service, **fields))
 
 
 def test_preview_and_generation_leave_the_profile_and_messages_untouched(service, monkeypatch):
@@ -59,12 +59,13 @@ def test_preview_and_generation_leave_the_profile_and_messages_untouched(service
         "serial_grammar", 200, MESSAGES, False, before)
 
 
-def test_complete_validated_call(service, monkeypatch):
-    reply = complete(service, monkeypatch, answer(CALL))
-    choice, = reply.body["choices"]
-    call, = choice["message"]["tool_calls"]
+@pytest.mark.parametrize("tool_choice", ["auto", "required"])
+def test_complete_validated_call(service, monkeypatch, tool_choice):
+    reply = complete(service, monkeypatch, answer(CALL), tool_choice=tool_choice)
+    response_choice, = reply.body["choices"]
+    call, = response_choice["message"]["tool_calls"]
     function = call["function"]
-    assert (choice["finish_reason"], bool(call["id"]), function["name"], json.loads(function["arguments"])) == (
+    assert (response_choice["finish_reason"], bool(call["id"]), function["name"], json.loads(function["arguments"])) == (
         "tool_calls", True, "read_document", ARGS)
 
 
@@ -88,7 +89,8 @@ def test_no_incomplete_ambiguous_or_unchecked_call(service, monkeypatch, respons
 
 @pytest.mark.parametrize("fields", [
     {"polyagent": {"techniques": {"script_guard": False}}},
-    {"parallel_tool_calls": True}, {"tool_choice": "required"},
+    {"parallel_tool_calls": True}, {"tool_choice": {"type": "function", "function": {"name": "read_document"}}},
+    {"tool_choice": "required", "parallel_tool_calls": True},
     {"tools": [{**TOOL, "function": {**FUNCTION, "name": "東京"}}]},
     {"tools": [TOOL, {"type": "function", "function": {"name": "other"}}]},
     {"response_format": {"type": "json_object"}},
@@ -106,22 +108,32 @@ def fragment(content, finish=None, **fields):
     return event(choices=[choice], id="test")
 
 
-def stream(service, monkeypatch, data):
+def stream(service, monkeypatch, data, **fields):
     monkeypatch.setattr(chat, "open_stream", lambda *args: io.BytesIO(data))
-    result = service.stream(body(service, stream=True, stream_options={"include_usage": True}))
+    result = service.stream(body(service, stream=True, stream_options={"include_usage": True}, **fields))
     return list(result.body)
 
 
-def test_stream_holds_fragments_and_preserves_usage(service, monkeypatch):
+def test_required_rejects_a_direct_answer_in_both_modes(service, monkeypatch):
+    text = '{"answer":"done"}'
+    reply = complete(service, monkeypatch, answer(text), tool_choice="required")
+    only, = stream(service, monkeypatch, fragment(text, "stop") + DONE, tool_choice="required")
+    event = json.loads(only[6:])
+    assert (reply.status, set(reply.body), set(event), event["error"]["code"]) == (
+        502, {"error"}, {"error"}, "invalid_tool_call")
+
+
+@pytest.mark.parametrize("tool_choice", ["auto", "required"])
+def test_stream_holds_fragments_and_preserves_usage(service, monkeypatch, tool_choice):
     usage = {"total_tokens": 87}
     wire = fragment(CALL[:10]) + fragment(CALL[10:], "stop") + event(choices=[], usage=usage) + DONE
-    chunks = stream(service, monkeypatch, wire)
+    chunks = stream(service, monkeypatch, wire, tool_choice=tool_choice)
     parsed = [json.loads(chunk[6:]) for chunk in chunks[:-1]]
     data, finish, metering, report = parsed
-    choice, = data["choices"]
-    call, = choice["delta"]["tool_calls"]
+    response_choice, = data["choices"]
+    call, = response_choice["delta"]["tool_calls"]
     terminal = [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
-    assert (choice["finish_reason"], call["index"], json.loads(call["function"]["arguments"]),
+    assert (response_choice["finish_reason"], call["index"], json.loads(call["function"]["arguments"]),
             finish["choices"], metering["choices"], report["polyagent"]["profile"],
             [item.get("usage") for item in parsed], chunks[-1]) == (
         None, 0, ARGS, terminal, [], service.name(), [None, None, usage, None], DONE)
@@ -136,11 +148,12 @@ BLANK = ["", " ", "\r\n\t", "\u0085\u00a0\u2004\u3000"]
     *[({"name": "search", "arguments": {"query": text}}, True) for text in BLANK],
     ({"answer": "東京"}, False),
 ])
-def test_serial_grammar_distinguishes_an_answer_from_an_argument(service, value, expected):
+@pytest.mark.parametrize("choice", ["auto", "required"])
+def test_serial_grammar_distinguishes_an_answer_from_an_argument(service, value, expected, choice):
     gbnf = pytest.importorskip("gbnf")
     parameters = {**PARAMETERS, "properties": {"query": {"type": "string"}}, "required": ["query"]}
     tool = {**TOOL, "function": {**FUNCTION, "name": "search", "parameters": parameters}}
-    request = service._prepare(body(service, tools=[tool])).engine_body
+    request = service._prepare(body(service, tools=[tool], tool_choice=choice)).engine_body
     grammar = gbnf.GBNF(request.get("response_format", request)["grammar"])
 
     encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -148,7 +161,7 @@ def test_serial_grammar_distinguishes_an_answer_from_an_argument(service, value,
         accepted = any(isinstance(rule, gbnf.RuleEnd) for rule in grammar.add(encoded))
     except gbnf.InputParseError:
         accepted = False
-    assert accepted is expected
+    assert accepted is (expected and (choice == "auto" or "name" in value))
 
 
 @pytest.mark.parametrize("value", BLANK)

@@ -15,8 +15,8 @@ The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses 
 | Direct ICN in the pinned image, isolated network, ephemeral `/data` | adopted | Authenticated discovery and generation survived restart. Allow for a fresh load and compilation. |
 | Read-only mounts for the selected files | adopted | Digest checks protect every start. Two storage measurements cannot take a write lock. Disk-tier performance remains unknown. |
 | Whole-output GBNF with reasoning off | adopted | [Letter guard](../techniques/script-guard.md) retained the permitted jamo. |
-| Non-strict functions including serial calls | adopted | [Tool choices](../api/chat-completions.md#tool-choices-honoured) verified through JSON and streaming responses. |
-| [Guarded serial calls](../api/chat-completions.md#guarded-serial-calls) | adopted | The gateway constrains the answer and call branches together. |
+| Native non-strict functions with parallel calls on or off | adopted | [Tool choices](../api/chat-completions.md#tool-choices-honoured) verified through JSON and streaming responses. |
+| [Guarded serial calls](../api/chat-completions.md#guarded-serial-calls) | adopted | The gateway compiles the permitted branches into one grammar. |
 | Native strict functions | tried, not adopted | A forced call violated a path pattern even with `strict: true`. |
 | JSON object | adopted | When asked for an array the control returned an array and the constrained answer an object. |
 | Hard JSON Schema, caller bias and log probabilities | tried, not adopted | Schema enforcement is best effort. Positive bias failed. The completion omitted requested log probabilities. |
