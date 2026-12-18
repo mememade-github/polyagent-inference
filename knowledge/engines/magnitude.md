@@ -25,11 +25,11 @@ The [dedicated text profile](../../REFERENCE.md#magnitude-on-one-rtx-5090) uses 
 
 Select the [Magnitude vision profile](../../REFERENCE.md#magnitude-on-one-rtx-5090). The two NVFP4 shards alone returned HTTP 400 for a PNG directly on ICN. The [pinned projector](https://huggingface.co/magnitudedev/Qwen4-35B-A3B-GGUF/blob/6205f4e2717c518d64219e7e67013b1553b12290/mmproj-BF16.gguf) enabled image input with the same model ID. Run the image probes after identification. The text profile excludes the projector even when it is cached.
 
-The processor cap is 4,194,304 pixels. In the [single-card run](../operations/measurement.md#engine-choice-and-request-guarantees), 2048×2048, 2049×2048 and 4096×4096 PNGs each added 4,098 prompt tokens. Decoding happens before scaling. ICN rejected an 8192×8192 PNG for exceeding decoder capacity.
+The processor cap is 4,194,304 pixels. In the [single-card run](../operations/measurement.md#vision-and-mixed-traffic), 2048×2048, 2049×2048 and 4096×4096 PNGs each added 4,098 prompt tokens. Decoding happens before scaling. ICN rejected an 8192×8192 PNG for exceeding decoder capacity.
 
 ### Vision memory and mixed traffic
 
-Size for the [client workload](../operations/measurement.md#engine-choice-and-request-guarantees) and allow for startup. Sampled GPU use on the whole RTX 5090 reached 26,165 MiB on Magnitude after the probes, before the first client workload. The order of Basalt and Magnitude changed between workloads.
+Size for the [client workload](../operations/measurement.md#vision-and-mixed-traffic) and allow for startup. Sampled GPU use on the whole RTX 5090 reached 26,165 MiB on Magnitude after the probes, before the first client workload. The order of Basalt and Magnitude changed between workloads.
 
 | Dedicated vision profile, 32,768 context | Profile `parallel` | Peak MiB, 35 requests | Peak MiB, five short requests |
 |---|---:|---:|---:|

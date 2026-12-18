@@ -1,6 +1,6 @@
 # kv_cache_precision
 
-`kv_cache_precision` sets the data type of the attention cache. On Qwen4 with the adopted vLLM build, `nvfp4` holds about twice the tokens of the engine's default at the same speed, and no accuracy difference showed beyond repeat noise, so every bundled Qwen4 profile uses it.
+The [bundled profiles](../../src/polyagent_inference/profiles/examples) request `nvfp4` KV cache on vLLM and [Basalt v0.7.3](../engines/basalt.md). Magnitude 0.3.33 has [no such adapter setting](../../src/polyagent_inference/engines/magnitude/v0_3_33.py). The capacity and accuracy comparison below applies only to vLLM.
 
 ## Premises
 

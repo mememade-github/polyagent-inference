@@ -21,9 +21,7 @@
 | GBNF when a `forbid` mask cannot be planned | adopted | Passed `constraint_script_grammar` on the adopted vLLM build. Switching away from a planned mask requires equivalent coverage (ARCHITECTURE.md section 4.6). |
 | The tail rule in the vLLM plugin, a stateless lookback over each row's last three tokens | adopted | closes the byte path on the Qwen4 vocabulary with no permitted letter lost; 0 leaked letters against 89; cost below (results) |
 | The mask over tool calls | adopted | calls stay well-formed under the mask; the guard keeps unwanted letters out of the arguments as well (results below) |
-| An argument that must hold Chinese or Japanese: the caller switches the guard off for that request (`"polyagent": {"techniques": {"script_guard": false}}`) | adopted | with the guard on such arguments are rewritten, sometimes into a wrong or empty value; switched off, they kept the requested script (results below) |
-
-The regular-expression realization: [../api/chat-completions.md](../api/chat-completions.md).
+| Chinese or Japanese in a native tool argument | conditional | On vLLM the mask sometimes changed or emptied the argument. If policy permits, explicitly disable the optional guard for this request (`"polyagent": {"techniques": {"script_guard": false}}`). Verify the decoded value. [Guarded serial calls](../api/chat-completions.md#guarded-serial-calls) require the guard. |
 
 ## Results
 
